@@ -1,0 +1,73 @@
+name: Release
+
+# Push a tag like v1.2.0 to build the app and publish a GitHub release with it.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.47.6
+          cache: true
+
+      - name: Test
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+
+      - name: Build
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          flutter build macos --release --build-name "$VERSION" --build-number "$GITHUB_RUN_NUMBER"
+
+      - name: Package
+        run: |
+          APP="build/macos/Build/Products/Release/Home Cams.app"
+          codesign --verify --deep --strict "$APP"
+          lipo -archs "$APP/Contents/MacOS/Home Cams"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" Home-Cams-macOS.zip
+          shasum -a 256 Home-Cams-macOS.zip > Home-Cams-macOS.zip.sha256
+          cat Home-Cams-macOS.zip.sha256
+
+      - name: Release notes
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          awk -v v="$VERSION" '
+            $0 ~ "^## \\[" v "\\]" { found = 1; next }
+            /^## \[/ { found = 0 }
+            /^\[[^]]+\]: http/ { next }
+            found
+          ' CHANGELOG.md > notes.md
+          SHA=$(cut -d' ' -f1 Home-Cams-macOS.zip.sha256)
+          cat >> notes.md <<EOF
+
+          ## Install
+
+          1. Download **Home-Cams-macOS.zip** below, unzip it and drag **Home Cams** into Applications.
+          2. The app isn't signed with an Apple Developer ID. On macOS 15 and later, open it once, then
+             allow it in **System Settings → Privacy & Security → Open Anyway**. On macOS 12–14,
+             right-click it and choose **Open**. [Details](https://github.com/${GITHUB_REPOSITORY}#opening-an-app-from-outside-the-app-store)
+
+          SHA-256 of Home-Cams-macOS.zip: \`$SHA\`
+          EOF
+          cat notes.md
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" Home-Cams-macOS.zip Home-Cams-macOS.zip.sha256 \
+            --title "Home Cams ${GITHUB_REF_NAME#v}" --notes-file notes.md

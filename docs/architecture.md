@@ -1,0 +1,145 @@
+# Architecture
+
+Home Cams is a Flutter app for macOS. Video plays through [media_kit](https://github.com/media-kit/media-kit)
+(libmpv + FFmpeg): direct RTSP when a camera is reachable, otherwise EZVIZ Open Platform HLS for
+EZVIZ cameras. A GPU night filter runs as an mpv user shader. Motion detection runs in a Dart
+isolate, with Apple Vision for person checks.
+
+## Layout
+
+```
+lib/
+  main.dart                   init MediaKit + window_manager, load AppController, runApp
+  app.dart                    MaterialApp + native macOS menu bar (PlatformMenuBar)
+  core/                       pure logic, no Flutter widgets
+    camera_brand.dart         CameraBrand presets: default user, RTSP paths, labels, guide link,
+                              cloud support; guess() from ONVIF names
+    camera_config.dart        CameraConfig: brand, host/port/login or full URLs ("Other"), paths,
+                              night prefs, motion; JSON (missing brand → EZVIZ); streamUrl()
+    night_filter.dart         NightMode (auto/on/off), NightPreset (soft/clear/strong) + tuning
+    night_shader.dart         generates the mpv GLSL user shader per preset into the app's tmp
+    ir_detector.dart          greyscale (infrared) frame detection + IrSignal with hysteresis
+    motion.dart               MotionZone (normalised rect, area/crossing), MotionSettings
+    motion_engine.dart        motion detection: GrayFrame (~256 px luma), per-pixel mean +
+                              variance background, blobs (4-connected, pieces joined),
+                              gust/flash rejection, area streak, crossing tracker; preview blobs
+    event_picture.dart        JPEG for motion events: Dart port of the night shader + orange box
+  services/
+    camera_stream.dart        one Player + VideoController per stream: mpv properties, LAN/cloud
+                              source choice, watchdog, backoff reconnect, early login diagnosis,
+                              night shader, IR sampling
+    rtsp_probe.dart           raw-socket RTSP DESCRIBE with Digest/Basic auth → ProbeStatus
+    camera_finder.dart        /24 scan (ports 554, 9010); finds EZVIZ cameras by their unique code
+    onvif.dart                WS-Discovery + GetCapabilities/GetProfiles/GetStreamUri with
+                              WS-Security UsernameToken digest
+    ezviz_cloud.dart          EZVIZ Open Platform client: token (+areaDomain), v2 live HLS links
+                              with H.265 passthrough (cached), notice-clip check, encrypted
+                              retry, device list, error mapping
+    settings_store.dart       SharedPreferencesAsync: cameras.v1 JSON, AppPrefs (incl. cloud keys)
+    motion_worker.dart        long-lived isolate running one MotionEngine per camera
+    motion_service.dart       per-camera 4 fps frame loop → worker → Vision check → save
+                              (5 s gap) → MotionEvent; cleanup by age/size
+    motion_store.dart         Pictures/Home Cams/Motion/<camera>/<yyyy-MM-dd>/<HH.mm.ss> <Label>.jpg
+    vision_service.dart       method channel `home_cams/vision` → Apple Vision
+    app_folders.dart          picture folders, real (non-container) paths, Show in Finder and
+                              opening guide links via `home_cams/system`
+    snapshot_service.dart     captures the on-screen video (RepaintBoundary at native width) → JPEG
+  state/
+    app_controller.dart       ChangeNotifier: cameras (add/remove/reorder/update), grid streams,
+                              focus HD stream, HD detection streams, prefs, camera search
+  ui/
+    theme.dart                dark theme + AppColors
+    home_screen.dart          toolbar, N-camera 16:9 grid (gridLayout), welcome screen,
+                              keyboard shortcuts, full-screen state
+    camera_setup.dart         brand picker, add-camera flow, Find cameras dialog (ONVIF + scan),
+                              ONVIF login → cameraFromOnvif()
+    camera_tile.dart          grid tile + shared CameraVideo widget
+    focus_view.dart           full view: SD underlay → HD fade-in, auto-hiding controls, stats,
+                              zone overlay + edit bar
+    zone_layer.dart           draws/edits zones over the picture (outside the snapshot boundary)
+    events_screen.dart        motion pictures by day, camera filter, viewer, delete
+    settings_screen.dart      cameras card (find/add), per-camera cards (brand chip, ↑ ↓, remove),
+                              EZVIZ cloud card, app card (storage), guides, shortcuts
+    widgets/                  StatusPill, NightChip, StreamOverlay, MotionBadge
+macos/Runner/
+  MainFlutterWindow.swift     window frame autosave; PersonDetector (Vision) and SystemActions
+                              (reveal folder, open https link) method channels
+test/                         unit tests (no network, no camera)
+integration_test/             end-to-end tests on macOS against tools/fake-camera
+tools/fake-camera/            fake RTSP/ONVIF camera, stream maker, test and screenshot runners
+```
+
+## Key decisions
+
+### Streams
+
+- **One player per stream.** The grid plays each camera's sub stream; full view opens the main
+  stream on top and fades it in when live. With *High detail* motion, a hidden HD stream is kept
+  and reused by full view.
+- **Source per stream:** if the camera has a local address, a 1.2 s TCP knock on its RTSP port
+  decides between LAN and cloud. On cloud, the camera is re-checked every 60 s and the stream
+  switches back to LAN as soon as it answers. A LAN failure diagnosed as "unreachable" hops to
+  the cloud after 1 s.
+- **Early diagnosis:** when a LAN stream fails, an RTSP DESCRIBE probe tells wrong login, wrong
+  path, RTSP off and unreachable apart. Wrong login and wrong path stop the stream instead of
+  retrying, because cameras lock out after repeated failed logins.
+- **Camera search by login (EZVIZ only):** an EZVIZ verification code is unique per camera, so a
+  successful login identifies the camera at a new address. Other brands often share one password,
+  so they're never searched for, and blind attempts go only to devices with port 9010 open.
+- **mpv properties:** `cache=no`, `cache-on-disk=no`, `rtsp-transport=tcp`, `fflags=+nobuffer`
+  (low latency, no disk writes in long sessions). `hwdec=no`: in this mpv build VideoToolbox
+  fails the first frames of each session (VT -12909) before mpv falls back anyway.
+- **media_kit details:** VideoController finishes setup in a post-frame callback, so CameraStream
+  schedules a frame on creation (otherwise `open()` can wait forever). Streams are disposed
+  600 ms after removal so fading widgets never touch a disposed player.
+
+### EZVIZ cloud
+
+- POST form to `{host}/api/lapp/token/get` (appKey, appSecret); later calls go to the returned
+  `areaDomain`. Envelope `{code: "200", msg, data}`.
+- Live links come from `/api/lapp/v2/live/address/get` with `protocol=2` (HLS) and
+  `supportH265=1`. EZVIZ then passes H.265 through as standard HEVC in MPEG-TS.
+  Not used:
+  - the v1 endpoint: for H.265 cameras it serves a finished notice clip (`#EXT-X-ENDLIST`),
+    which the app detects
+  - FLV: v1 returns 9053, and v2 uses a non-standard HEVC codec id
+- Links are cached and reused across EZVIZ's ~5 minute relay cut-offs; they're only re-minted
+  after repeated failures.
+- EZVIZ's docs are readable without a browser through their JSON API:
+  `GET https://open.ys7.com/help/api/help_doc/doc/list?pageStart=1&pageSize=20&tag=1&searchText=%25<text>%25`
+  (add `platformType=doc_open_en` for English).
+
+### Night filter
+
+- An mpv GLSL user shader (`glsl-shaders`), generated per preset: levels → tone curve → clarity
+  (wide local contrast) → sharpening → edge-aware denoise. The bundled FFmpeg has no lavfi
+  filters, so the shader is the only GPU path.
+- mpv screenshots are taken before the shader, so snapshots capture the Flutter texture instead,
+  and motion pictures get the filter re-applied in Dart (`event_picture.dart`).
+- IR detection uses mpv's `screenshot-raw`, since it only needs colour vs. greyscale: 4 quick
+  readings (every 2 s after a 1.5 s settle), then every 20 s. Each camera has one IrSignal shared
+  by its grid and HD streams.
+
+### Motion detection
+
+- Frames come from mpv `screenshot-raw` (BGRA) at 4 fps, shrunk to ~256 px of luma, and go to one
+  long-lived worker isolate.
+- Per-pixel threshold = max(diff, 3·√variance), with the variance learned everywhere, so
+  sunlit leaves in wind learn to ignore their own flicker.
+- Area zones need a two-frame streak. Crossing strips follow a single dominant object: steps
+  ≤ 0.25 of the strip, no gap > 0.6 s, size ratio ≤ 3×, at least 4 points, net travel ≥ 35% at
+  straightness ≥ 0.6, plus a 2 s warm-up per zone.
+- Measured on synthetic heavy flicker (15% of pixels ±45 every frame): Low/Medium/High give
+  0/1/7 false crossings per 6400 frames, and a 5 px head is caught 40/40.
+- The Vision check (`VNDetectHumanRectanglesRequest`, upper body) runs on a crop around the
+  motion (at least 22% of the frame).
+- While editing zones, full view shows the detector's own stream so the red preview boxes line up.
+
+### macOS
+
+- App Sandbox with `network.client`, `network.server` (ONVIF discovery replies) and
+  `assets.pictures.read-write`. `NSLocalNetworkUsageDescription` in Info.plist.
+- `window_manager` is pinned to ^0.5 (0.6+ is a rewrite with a different API).
+- The window frame is autosaved natively in `MainFlutterWindow.swift`.
+- Passwords stay in the preferences file for now: with ad-hoc signed builds the Keychain would
+  prompt after every update (see [privacy](privacy-and-security.md)).

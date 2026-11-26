@@ -1,0 +1,432 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:window_manager/window_manager.dart';
+
+import '../services/snapshot_service.dart';
+import '../state/app_controller.dart';
+import 'camera_setup.dart';
+import 'camera_tile.dart';
+import 'events_screen.dart';
+import 'focus_view.dart';
+import 'settings_screen.dart';
+import 'theme.dart';
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key, required this.app});
+  final AppController app;
+
+  static Future<void> openSettings(BuildContext context, AppController app, {String? focusCameraId}) {
+    return Navigator.of(context).push(
+      PageRouteBuilder<void>(
+        transitionDuration: const Duration(milliseconds: 180),
+        reverseTransitionDuration: const Duration(milliseconds: 150),
+        pageBuilder: (_, _, _) => SettingsScreen(app: app, focusCameraId: focusCameraId),
+        transitionsBuilder: (_, anim, _, child) => FadeTransition(opacity: anim, child: child),
+      ),
+    );
+  }
+
+  // From the welcome screen: pick a brand, then fill in the details in Settings.
+  static Future<void> addCamera(BuildContext context, AppController app) async {
+    final id = await addCameraFlow(context, app);
+    if (id != null && context.mounted) await openSettings(context, app, focusCameraId: id);
+  }
+
+  static Future<void> findCameras(BuildContext context, AppController app) async {
+    final id = await showFindCameras(context, app);
+    if (id != null && context.mounted) await openSettings(context, app, focusCameraId: id);
+  }
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> with WindowListener {
+  final _focusNode = FocusNode(debugLabel: 'home');
+  // One per camera: while switching cameras the old and new full views cross-fade,
+  // and both are in the tree for a moment.
+  final _videoKeys = <String, GlobalKey>{};
+  GlobalKey _videoKey(String id) => _videoKeys.putIfAbsent(id, () => GlobalKey(debugLabel: 'focus-video-$id'));
+  bool _fullScreen = false;
+
+  AppController get app => widget.app;
+
+  @override
+  void initState() {
+    super.initState();
+    windowManager.addListener(this);
+    windowManager.isFullScreen().then((v) => mounted ? setState(() => _fullScreen = v) : null);
+  }
+
+  @override
+  void dispose() {
+    windowManager.removeListener(this);
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  @override
+  void onWindowEnterFullScreen() => setState(() => _fullScreen = true);
+
+  @override
+  void onWindowLeaveFullScreen() => setState(() => _fullScreen = false);
+
+  Future<void> _toggleFullScreen() => windowManager.setFullScreen(!_fullScreen);
+
+  void _openSettings() => HomeScreen.openSettings(context, app);
+
+  void _openEvents() => EventsScreen.open(context, app);
+
+  Future<void> _snapshot() async {
+    final id = app.focusedId;
+    if (id == null) return;
+    final boundary = _videoKey(id).currentContext?.findRenderObject();
+    if (boundary is! RenderRepaintBoundary) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final shown = app.displayStreamFor(id).isLive ? app.displayStreamFor(id) : app.gridStream(id);
+    if (!shown.isLive) {
+      messenger.showSnackBar(
+        const SnackBar(duration: Duration(seconds: 2), content: Text('No picture yet, wait for the video')),
+      );
+      return;
+    }
+    try {
+      final path = await SnapshotService.save(
+        boundary: boundary,
+        cameraName: shown.config.name,
+        videoWidth: shown.player.state.width,
+      );
+      messenger.showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 2),
+          content: Text(path == null ? 'Could not save snapshot' : 'Snapshot saved to ${SnapshotService.folderLabel}'),
+        ),
+      );
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('Could not save snapshot: $e')));
+    }
+  }
+
+  // ── Keyboard ──
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final keys = HardwareKeyboard.instance;
+    if (keys.isMetaPressed || keys.isControlPressed || keys.isAltPressed) return KeyEventResult.ignored;
+
+    final key = event.logicalKey;
+    final focused = app.focusedId;
+    const digits = [
+      LogicalKeyboardKey.digit1,
+      LogicalKeyboardKey.digit2,
+      LogicalKeyboardKey.digit3,
+      LogicalKeyboardKey.digit4,
+      LogicalKeyboardKey.digit5,
+      LogicalKeyboardKey.digit6,
+      LogicalKeyboardKey.digit7,
+      LogicalKeyboardKey.digit8,
+      LogicalKeyboardKey.digit9,
+    ];
+    final digit = digits.indexOf(key);
+    if (digit >= 0 && digit < app.cameras.length) {
+      final cam = app.cameras[digit];
+      if (app.canPlay(cam)) app.openFocus(cam.id);
+      return KeyEventResult.handled;
+    }
+
+    switch (key) {
+      case LogicalKeyboardKey.escape:
+        if (app.editingZones) {
+          app.toggleZoneEditing();
+        } else if (focused != null) {
+          app.closeFocus();
+        } else if (_fullScreen) {
+          _toggleFullScreen();
+        } else {
+          return KeyEventResult.ignored;
+        }
+      case LogicalKeyboardKey.keyF:
+        _toggleFullScreen();
+      case LogicalKeyboardKey.keyN:
+        app.cycleNightMode(focused);
+      case LogicalKeyboardKey.keyR:
+        app.retry(focused);
+      case LogicalKeyboardKey.keyT:
+        app.toggleAlwaysOnTop();
+      case LogicalKeyboardKey.keyS when focused != null:
+        _snapshot();
+      case LogicalKeyboardKey.keyM when app.focusStream != null:
+        final s = app.focusStream!;
+        s.setMuted(!s.muted);
+      case LogicalKeyboardKey.keyI when focused != null:
+        app.toggleStats();
+      case LogicalKeyboardKey.keyZ when focused != null:
+        app.toggleZoneEditing();
+      case LogicalKeyboardKey.keyE:
+        _openEvents();
+      case LogicalKeyboardKey.arrowLeft when focused != null:
+        app.focusStep(-1);
+      case LogicalKeyboardKey.arrowRight when focused != null:
+        app.focusStep(1);
+      default:
+        return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Focus(
+      focusNode: _focusNode,
+      autofocus: true,
+      onKeyEvent: _onKey,
+      child: Scaffold(
+        body: ListenableBuilder(
+          listenable: app,
+          builder: (context, _) {
+            final focusedId = app.focusedId;
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                Offstage(
+                  offstage: focusedId != null,
+                  child: Column(
+                    children: [
+                      _Toolbar(
+                        app: app,
+                        fullScreen: _fullScreen,
+                        onToggleFullScreen: _toggleFullScreen,
+                        onSettings: _openSettings,
+                        onEvents: _openEvents,
+                      ),
+                      Expanded(
+                        child: _Grid(app: app, onSettings: _openSettings),
+                      ),
+                    ],
+                  ),
+                ),
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 200),
+                  child: focusedId == null
+                      ? const SizedBox.shrink()
+                      : FocusView(
+                          key: ValueKey(focusedId),
+                          app: app,
+                          cameraId: focusedId,
+                          fullScreen: _fullScreen,
+                          onToggleFullScreen: _toggleFullScreen,
+                          onSnapshot: _snapshot,
+                          onSettings: _openSettings,
+                          captureKey: _videoKey(focusedId),
+                        ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _Toolbar extends StatelessWidget {
+  const _Toolbar({
+    required this.app,
+    required this.fullScreen,
+    required this.onToggleFullScreen,
+    required this.onSettings,
+    required this.onEvents,
+  });
+
+  final AppController app;
+  final bool fullScreen;
+  final VoidCallback onToggleFullScreen;
+  final VoidCallback onSettings;
+  final VoidCallback onEvents;
+
+  @override
+  Widget build(BuildContext context) {
+    final pinned = app.prefs.alwaysOnTop;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 8, 10, 0),
+      child: Row(
+        children: [
+          const Icon(Icons.videocam_rounded, size: 18, color: AppColors.accent),
+          const SizedBox(width: 8),
+          const Text(
+            'Home Cams',
+            style: TextStyle(color: AppColors.text, fontSize: 15, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(width: 12),
+          if (app.scanning)
+            Row(
+              children: [
+                const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.6)),
+                const SizedBox(width: 8),
+                ValueListenableBuilder(
+                  valueListenable: app.scanProgress,
+                  builder: (_, p, _) => Text(
+                    'Looking for cameras… ${(p * 100).round()}%',
+                    style: const TextStyle(color: AppColors.textDim, fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+          const Spacer(),
+          IconButton(
+            tooltip: 'Motion events (E)',
+            onPressed: onEvents,
+            icon: const Icon(Icons.photo_library_outlined, size: 19),
+            color: AppColors.textDim,
+          ),
+          IconButton(
+            tooltip: 'Night filter for all cameras (N)',
+            onPressed: () => app.cycleNightMode(),
+            icon: const Icon(Icons.nightlight_round, size: 19),
+            color: AppColors.textDim,
+          ),
+          IconButton(
+            tooltip: pinned ? 'Stop keeping on top (T)' : 'Keep window on top (T)',
+            onPressed: app.toggleAlwaysOnTop,
+            icon: Icon(pinned ? Icons.push_pin : Icons.push_pin_outlined, size: 19),
+            color: pinned ? AppColors.accent : AppColors.textDim,
+          ),
+          IconButton(
+            tooltip: fullScreen ? 'Exit full screen (F)' : 'Full screen (F)',
+            onPressed: onToggleFullScreen,
+            icon: Icon(fullScreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded, size: 21),
+            color: AppColors.textDim,
+          ),
+          IconButton(
+            tooltip: 'Settings (⌘,)',
+            onPressed: onSettings,
+            icon: const Icon(Icons.settings_outlined, size: 19),
+            color: AppColors.textDim,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Grid extends StatelessWidget {
+  const _Grid({required this.app, required this.onSettings});
+  final AppController app;
+  final VoidCallback onSettings;
+
+  static const _gap = 12.0;
+  static const _pad = 14.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final cams = app.cameras;
+    if (cams.isEmpty) return _Welcome(app: app);
+    return LayoutBuilder(
+      builder: (context, box) {
+        final (cols, tile) = gridLayout(cams.length, box.maxWidth - _pad * 2, box.maxHeight - _pad * 2, _gap);
+        final rows = <Widget>[];
+        for (var start = 0; start < cams.length; start += cols) {
+          final end = (start + cols).clamp(0, cams.length);
+          rows.add(
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var i = start; i < end; i++) ...[
+                  if (i > start) const SizedBox(width: _gap),
+                  SizedBox(
+                    width: tile.width,
+                    height: tile.height,
+                    child: CameraTile(
+                      key: ValueKey(cams[i].id),
+                      app: app,
+                      cameraId: cams[i].id,
+                      index: i + 1,
+                      onSettings: onSettings,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          );
+        }
+        return Padding(
+          padding: const EdgeInsets.all(_pad),
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var r = 0; r < rows.length; r++) ...[if (r > 0) const SizedBox(height: _gap), rows[r]],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+// Tries every column count and keeps the one with the biggest 16:9 tiles.
+(int, Size) gridLayout(int n, double width, double height, double gap) {
+  const ratio = 16 / 9;
+  var best = (1, Size.zero);
+  for (var cols = 1; cols <= n; cols++) {
+    final rows = (n / cols).ceil();
+    final cellW = (width - gap * (cols - 1)) / cols;
+    final cellH = (height - gap * (rows - 1)) / rows;
+    if (cellW <= 0 || cellH <= 0) continue;
+    final tile = cellW / cellH > ratio ? Size(cellH * ratio, cellH) : Size(cellW, cellW / ratio);
+    if (tile.width > best.$2.width) best = (cols, tile);
+  }
+  return best;
+}
+
+class _Welcome extends StatelessWidget {
+  const _Welcome({required this.app});
+  final AppController app;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.videocam_rounded, size: 44, color: AppColors.accent),
+            const SizedBox(height: 14),
+            const Text(
+              'Welcome to Home Cams',
+              style: TextStyle(color: AppColors.text, fontSize: 20, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Watch your IP cameras live on your Mac: EZVIZ, Hikvision, Dahua, Imou, Reolink, Tapo or any '
+              'camera with RTSP. Everything stays on your network.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: AppColors.textDim, fontSize: 13.5, height: 1.4),
+            ),
+            const SizedBox(height: 20),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              alignment: WrapAlignment.center,
+              children: [
+                FilledButton.icon(
+                  onPressed: () => HomeScreen.addCamera(context, app),
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('Add a camera'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => HomeScreen.findCameras(context, app),
+                  icon: const Icon(Icons.wifi_find_rounded, size: 18),
+                  label: const Text('Find cameras on my network'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

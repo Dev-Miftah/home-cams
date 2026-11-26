@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Runs Home Cams' end-to-end tests against the fake camera.
+
+    python3 tools/fake-camera/run_integration.py STREAMS_DIR [--expect-person] [--name TEST]
+
+STREAMS_DIR comes from make_streams.sh. The script starts fake_camera.py (RTSP +
+ONVIF), runs `flutter test integration_test -d macos`, and plays the camera
+trouble the tests ask for: freezing the picture, dropping the connection, and a
+second camera appearing/disappearing on "this Wi-Fi" (LAN ⇄ cloud switching).
+
+Run it from the project root. --expect-person: your motion.h264 shows real
+people, so Apple Vision must label them PERSON.
+
+While the tests run, the app is built under a separate bundle id
+(<your id>.tests), so a Home Cams you use day to day keeps its own settings and
+window position. The id is restored when the script ends.
+"""
+import argparse, os, re, signal, subprocess, sys, threading, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+XCCONFIG = os.path.join(ROOT, 'macos', 'Runner', 'Configs', 'AppInfo.xcconfig')
+PORT, LAN_PORT = '18555', '18556'
+
+
+def use_test_bundle_id():
+    original = open(XCCONFIG).read()
+    test = re.sub(r'^(PRODUCT_BUNDLE_IDENTIFIER = \S+?)(\.tests)?$', r'\1.tests', original, flags=re.M)
+    open(XCCONFIG, 'w').write(test)
+    # Undo a ".tests" left behind by an interrupted earlier run, too.
+    return re.sub(r'^(PRODUCT_BUNDLE_IDENTIFIER = \S+?)\.tests$', r'\1', original, flags=re.M)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('streams')
+    ap.add_argument('--expect-person', action='store_true')
+    ap.add_argument('--name', help='only run tests whose name contains this text')
+    args = ap.parse_args()
+    streams = os.path.abspath(args.streams)
+
+    def start(port, onvif=False):
+        cmd = [sys.executable, os.path.join(HERE, 'fake_camera.py'), streams, '--port', port]
+        if onvif:
+            cmd.append('--onvif')
+        return subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+
+    camera = {'main': start(PORT, onvif=True), 'lan': None}
+    time.sleep(1.5)
+    defines = {
+        'CAM_HOST': '127.0.0.1', 'CAM_PORT': PORT, 'CAM_CODE': 'TESTCD',
+        'NIGHT_MAIN': '/night_main', 'NIGHT_SUB': '/night_sub',
+        'CAM_DAY_MAIN': '/main', 'CAM_DAY_SUB': '/sub',
+        'RECONNECT_TEST': 'true', 'LAN_PORT': LAN_PORT, 'MOTION_PATH': '/motion', 'ONVIF': 'true',
+        'EXPECT_PERSON': 'true' if args.expect_person else 'false',
+    }
+    cmd = ['flutter', 'test', 'integration_test/stream_test.dart', '-d', 'macos']
+    cmd += [f'--dart-define={k}={v}' for k, v in defines.items()]
+    if args.name:
+        cmd += ['--plain-name', args.name]
+    original_xcconfig = use_test_bundle_id()
+    try:
+        code = run_tests(cmd, camera, start)
+    finally:
+        open(XCCONFIG, 'w').write(original_xcconfig)
+        for p in camera.values():
+            if p:
+                p.terminate()
+    sys.exit(code)
+
+
+def run_tests(cmd, camera, start):
+    proc = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+
+    def later(delay, fn):
+        threading.Timer(delay, fn).start()
+
+    def restart_main():
+        camera['main'] = start(PORT, onvif=True)
+
+    for line in proc.stdout:
+        print(line, end='', flush=True)
+        if '@@ READY_FOR_FREEZE' in line:
+            os.kill(camera['main'].pid, signal.SIGUSR1)
+        elif '@@ SAW_RECONNECTING' in line:
+            later(3, lambda: os.kill(camera['main'].pid, signal.SIGUSR1))
+        elif '@@ READY_FOR_KILL' in line:
+            camera['main'].terminate()
+            later(6, restart_main)
+        elif '@@ READY_FOR_LAN_DOWN' in line and camera['lan']:
+            camera['lan'].terminate()
+        elif '@@ READY_FOR_LAN' in line:
+            camera['lan'] = start(LAN_PORT)
+    return proc.wait()
+
+
+if __name__ == '__main__':
+    main()

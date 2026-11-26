@@ -1,0 +1,69 @@
+name: Add my camera brand
+description: Tell us about a camera you tried, so it can get a preset or a guide
+labels: [camera support]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Reports like this make Home Cams work for more people. It's just as useful to hear what *didn't* work.
+
+        **This issue is public.** Use placeholders like `192.168.1.50` and `PASSWORD`; never post your real login or serial number.
+  - type: input
+    id: brand
+    attributes:
+      label: Brand
+      placeholder: "Uniview"
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model and firmware
+      placeholder: "IPC2124LE-ADF28KM-G, firmware IPC_G6103-B0007P51"
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Did it work in Home Cams?
+      options:
+        - Yes, as "Other" with the addresses below
+        - Yes, with an existing brand preset
+        - Partly (see below)
+        - No
+    validations:
+      required: true
+  - type: input
+    id: main
+    attributes:
+      label: Main (HD) stream path
+      placeholder: "/media/video1"
+  - type: input
+    id: sub
+    attributes:
+      label: Sub (small) stream path
+      placeholder: "/media/video2"
+  - type: input
+    id: port
+    attributes:
+      label: RTSP port
+      placeholder: "554"
+  - type: textarea
+    id: setup
+    attributes:
+      label: Setup steps in the camera's app
+      description: Did you have to switch on RTSP or ONVIF, or create a special user? Where is that setting?
+  - type: dropdown
+    id: onvif
+    attributes:
+      label: Did "Find cameras on my network" find it?
+      options:
+        - "Yes, and it filled in the addresses"
+        - "Yes, but adding it failed"
+        - "No"
+        - "Didn't try"
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Login quirks, H.265, audio, anything else.

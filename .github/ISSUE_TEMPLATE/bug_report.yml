@@ -1,0 +1,64 @@
+name: Bug report
+description: Something doesn't work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Check [Troubleshooting](https://github.com/Dev-Miftah/home-cams/blob/main/docs/troubleshooting.md) first; many camera problems are settings in the camera's own app.
+
+        **This issue is public.** Don't include passwords, verification codes, serial numbers, cloud keys, RTSP addresses with a login in them, or pictures of your home.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead? Include the exact message the app shows.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Add a Reolink camera
+        2. Open full view
+        3. ...
+  - type: input
+    id: version
+    attributes:
+      label: Home Cams version
+      description: Home Cams menu → About Home Cams
+      placeholder: "1.0.0"
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and Mac
+      placeholder: "macOS 15.2, MacBook Air M2"
+    validations:
+      required: true
+  - type: input
+    id: camera
+    attributes:
+      label: Camera brand and model
+      placeholder: "Hikvision DS-2CD2143G2-I"
+  - type: input
+    id: firmware
+    attributes:
+      label: Camera firmware version
+      description: In the camera's app or web page, if you can find it
+  - type: dropdown
+    id: connection
+    attributes:
+      label: How is the camera connected?
+      options:
+        - Same network as the Mac (LAN)
+        - EZVIZ cloud
+        - VPN to another place
+        - Not sure
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Screenshots of the app (blur anything private), or logs from Console.app filtered by "Home Cams".

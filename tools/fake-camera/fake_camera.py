@@ -1,0 +1,312 @@
+#!/usr/bin/env python3
+"""Fake IP camera for testing Home Cams without real hardware.
+
+Serves looping H.264 files over RTSP (TCP interleaved, Digest login) and,
+optionally, answers ONVIF discovery and stream-address requests.
+
+    python3 fake_camera.py STREAMS_DIR [--port 18555] [--onvif] [--user admin] [--password TESTCD]
+
+STREAMS_DIR holds Annex-B .h264 files (see make_streams.sh). Each file
+<name>.h264 is served at rtsp://127.0.0.1:PORT/<name>, and the EZVIZ-style
+paths /h264/ch1/main/av_stream and /h264/ch1/sub/av_stream map to main.h264
+and sub.h264.
+
+Send SIGUSR1 to freeze/unfreeze the picture (the connection stays open), to
+test the app's "video froze" recovery.
+"""
+import argparse, asyncio, base64, hashlib, os, random, re, signal, socket, struct, time, uuid
+
+FPS = 15
+REALM = 'IP Camera(FAKE)'
+PAUSED = False
+
+
+def md5(s):
+    return hashlib.md5(s.encode()).hexdigest()
+
+
+def load(path):
+    data = open(path, 'rb').read()
+    nals = [n for n in (p.rstrip(b'\x00') for p in data.split(b'\x00\x00\x01')) if n]
+    aus, cur = [], []
+    for n in nals:
+        if n[0] & 0x1F == 9:  # access unit delimiter starts a new frame
+            if cur:
+                aus.append(cur)
+            cur = []
+            continue
+        cur.append(n)
+    if cur:
+        aus.append(cur)
+    sps = next(n for n in nals if n[0] & 0x1F == 7)
+    pps = next(n for n in nals if n[0] & 0x1F == 8)
+    return aus, sps, pps
+
+
+def rtp_packets(au, seq, ts, ssrc):
+    chunks = []
+    for i, nal in enumerate(au):
+        last = i == len(au) - 1
+        if len(nal) <= 1400:
+            chunks.append((nal, last))
+            continue
+        nri, typ, payload, off = nal[0] & 0x60, nal[0] & 0x1F, nal[1:], 0
+        while off < len(payload):  # FU-A fragmentation
+            part = payload[off:off + 1398]
+            start = off == 0
+            off += len(part)
+            end = off >= len(payload)
+            chunks.append((bytes([nri | 28, (0x80 if start else 0) | (0x40 if end else 0) | typ]) + part, last and end))
+    out = []
+    for payload, marker in chunks:
+        out.append(struct.pack('!BBHII', 0x80, (0x80 if marker else 0) | 96, seq & 0xFFFF, ts & 0xFFFFFFFF, ssrc) + payload)
+        seq += 1
+    return out, seq
+
+
+class Camera:
+    def __init__(self, args):
+        self.args = args
+        self.streams = {}
+        for f in sorted(os.listdir(args.streams)):
+            if f.endswith('.h264'):
+                self.streams['/' + f[:-5]] = load(os.path.join(args.streams, f))
+        if '/main' in self.streams:
+            self.streams['/h264/ch1/main/av_stream'] = self.streams['/main']
+        if '/sub' in self.streams:
+            self.streams['/h264/ch1/sub/av_stream'] = self.streams['/sub']
+        if not self.streams:
+            raise SystemExit(f'No .h264 files in {args.streams} (run make_streams.sh first)')
+
+    # ── RTSP ──
+
+    def authorized(self, headers, method, nonce):
+        a = headers.get('authorization', '')
+        if not a.lower().startswith('digest '):
+            return False
+        p = {m[0].lower(): m[1] or m[2] for m in re.findall(r'(\w+)=(?:"([^"]*)"|([^,\s]*))', a[7:])}
+        if p.get('username') != self.args.user or p.get('nonce') != nonce:
+            return False
+        ha1 = md5(f'{self.args.user}:{REALM}:{self.args.password}')
+        ha2 = md5(f'{method}:{p.get("uri", "")}')
+        if 'qop' in p:
+            expected = md5(f'{ha1}:{nonce}:{p["nc"]}:{p["cnonce"]}:{p["qop"]}:{ha2}')
+        else:
+            expected = md5(f'{ha1}:{nonce}:{ha2}')
+        return p.get('response') == expected
+
+    async def read_request(self, reader):
+        while True:
+            first = await reader.read(1)
+            if not first:
+                return None
+            if first == b'$':  # interleaved RTCP from the client
+                hdr = await reader.readexactly(3)
+                await reader.readexactly(struct.unpack('!H', hdr[1:])[0])
+                continue
+            lines = (first + await reader.readuntil(b'\r\n\r\n')).decode('latin1').split('\r\n')
+            method, url, _ = lines[0].split(' ', 2)
+            headers = {l.split(':', 1)[0].strip().lower(): l.split(':', 1)[1].strip() for l in lines[1:] if ':' in l}
+            length = int(headers.get('content-length', 0))
+            if length:
+                await reader.readexactly(length)
+            return method, url, headers
+
+    @staticmethod
+    def path_of(url):
+        m = re.match(r'rtsp://[^/]+(/[^?]*)', url)
+        return m.group(1).rstrip('/') if m else ''
+
+    async def stream(self, writer, path):
+        aus, _, _ = self.streams[path]
+        seq, ts, ssrc = random.randint(0, 65535), random.randint(0, 2**31), random.getrandbits(32)
+        start, i = time.monotonic(), 0
+        while True:
+            while PAUSED:
+                await asyncio.sleep(0.1)
+                start, i = time.monotonic(), 0
+            pkts, seq = rtp_packets(aus[i % len(aus)], seq, ts, ssrc)
+            for p in pkts:
+                writer.write(b'$\x00' + struct.pack('!H', len(p)) + p)
+            await writer.drain()
+            i += 1
+            ts += 90000 // FPS
+            delay = start + i / FPS - time.monotonic()
+            if delay > 0:
+                await asyncio.sleep(delay)
+
+    async def handle_rtsp(self, reader, writer):
+        nonce, session, path, task = os.urandom(16).hex(), str(random.randint(10**7, 10**8)), None, None
+        try:
+            while True:
+                req = await self.read_request(reader)
+                if req is None:
+                    break
+                method, url, headers = req
+                cseq = headers.get('cseq', '0')
+
+                def reply(code, reason, extra=None, body=b''):
+                    lines = [f'RTSP/1.0 {code} {reason}', f'CSeq: {cseq}', 'Server: FakeCam']
+                    lines += [f'{k}: {v}' for k, v in (extra or {}).items()]
+                    if body:
+                        lines.append(f'Content-Length: {len(body)}')
+                    writer.write(('\r\n'.join(lines) + '\r\n\r\n').encode() + body)
+
+                if method == 'OPTIONS':
+                    reply(200, 'OK', {'Public': 'OPTIONS, DESCRIBE, SETUP, PLAY, TEARDOWN, GET_PARAMETER'})
+                elif not self.authorized(headers, method, nonce):
+                    reply(401, 'Unauthorized', {'WWW-Authenticate': f'Digest realm="{REALM}", nonce="{nonce}", stale="FALSE"'})
+                elif method == 'DESCRIBE':
+                    path = self.path_of(url)
+                    if path not in self.streams:
+                        reply(404, 'Not Found')
+                    else:
+                        _, sps, pps = self.streams[path]
+                        b64 = lambda b: base64.b64encode(b).decode()
+                        sdp = (f'v=0\r\no=- {session} 1 IN IP4 127.0.0.1\r\ns=FakeCam\r\nc=IN IP4 0.0.0.0\r\nt=0 0\r\n'
+                               f'a=control:*\r\nm=video 0 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\n'
+                               f'a=fmtp:96 packetization-mode=1;profile-level-id={sps[1:4].hex()};'
+                               f'sprop-parameter-sets={b64(sps)},{b64(pps)}\r\na=control:trackID=1\r\n').encode()
+                        reply(200, 'OK', {'Content-Type': 'application/sdp', 'Content-Base': url.rstrip('/') + '/'}, sdp)
+                elif method == 'SETUP':
+                    if 'TCP' not in headers.get('transport', '').upper():
+                        reply(461, 'Unsupported Transport')
+                    else:
+                        reply(200, 'OK', {'Transport': 'RTP/AVP/TCP;unicast;interleaved=0-1', 'Session': f'{session};timeout=60'})
+                elif method == 'PLAY':
+                    reply(200, 'OK', {'Session': session, 'Range': 'npt=0.000-'})
+                    await writer.drain()
+                    task = asyncio.create_task(self.stream(writer, path))
+                elif method == 'GET_PARAMETER':
+                    reply(200, 'OK', {'Session': session})
+                elif method == 'TEARDOWN':
+                    reply(200, 'OK', {'Session': session})
+                    break
+                else:
+                    reply(501, 'Not Implemented')
+                await writer.drain()
+        except (ConnectionError, asyncio.IncompleteReadError):
+            pass
+        finally:
+            if task:
+                task.cancel()
+            writer.close()
+
+    # ── ONVIF (discovery + Media service) ──
+
+    def onvif_ok(self, body):
+        """Checks the WS-Security UsernameToken digest like a real camera."""
+        user = re.search(r'<[^>]*Username>([^<]*)<', body)
+        pw = re.search(r'<[^>]*Password[^>]*>([^<]*)<', body)
+        nonce = re.search(r'<[^>]*Nonce[^>]*>([^<]*)<', body)
+        created = re.search(r'<[^>]*Created>([^<]*)<', body)
+        if not (user and pw and nonce and created) or user.group(1) != self.args.user:
+            return False
+        raw = base64.b64decode(nonce.group(1)) + created.group(1).encode() + self.args.password.encode()
+        return base64.b64encode(hashlib.sha1(raw).digest()).decode() == pw.group(1)
+
+    def soap(self, inner):
+        return ('<?xml version="1.0" encoding="UTF-8"?><s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" '
+                'xmlns:tt="http://www.onvif.org/ver10/schema" xmlns:tds="http://www.onvif.org/ver10/device/wsdl" '
+                f'xmlns:trt="http://www.onvif.org/ver10/media/wsdl"><s:Body>{inner}</s:Body></s:Envelope>')
+
+    async def handle_http(self, reader, writer):
+        try:
+            head = (await reader.readuntil(b'\r\n\r\n')).decode('latin1')
+            length = int(re.search(r'content-length:\s*(\d+)', head, re.I).group(1))
+            body = (await reader.readexactly(length)).decode()
+            base = f'http://127.0.0.1:{self.args.onvif_port}'
+            rtsp = f'rtsp://127.0.0.1:{self.args.port}'
+            if not self.onvif_ok(body):
+                status, xml = '400 Bad Request', self.soap('<s:Fault><s:Code><s:Value>s:Sender</s:Value><s:Subcode>'
+                                                           '<s:Value>ter:NotAuthorized</s:Value></s:Subcode></s:Code></s:Fault>')
+            elif 'GetCapabilities' in body:
+                status, xml = '200 OK', self.soap(f'<tds:GetCapabilitiesResponse><tds:Capabilities><tt:Media>'
+                                                  f'<tt:XAddr>{base}/onvif/media</tt:XAddr></tt:Media>'
+                                                  '</tds:Capabilities></tds:GetCapabilitiesResponse>')
+            elif 'GetProfiles' in body:
+                status, xml = '200 OK', self.soap('<trt:GetProfilesResponse><trt:Profiles token="main"/>'
+                                                  '<trt:Profiles token="sub"/></trt:GetProfilesResponse>')
+            elif 'GetStreamUri' in body:
+                token = 'sub' if '>sub<' in body else 'main'
+                status, xml = '200 OK', self.soap(f'<trt:GetStreamUriResponse><trt:MediaUri><tt:Uri>{rtsp}/{token}</tt:Uri>'
+                                                  '</trt:MediaUri></trt:GetStreamUriResponse>')
+            else:
+                status, xml = '400 Bad Request', self.soap('<s:Fault/>')
+            data = xml.encode()
+            writer.write(f'HTTP/1.1 {status}\r\nContent-Type: application/soap+xml\r\nContent-Length: {len(data)}\r\n'
+                         'Connection: close\r\n\r\n'.encode() + data)
+            await writer.drain()
+        except (ConnectionError, asyncio.IncompleteReadError, AttributeError):
+            pass
+        finally:
+            writer.close()
+
+    def discovery_responder(self):
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if hasattr(socket, 'SO_REUSEPORT'):
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+        sock.bind(('', 3702))
+        group = socket.inet_aton('239.255.255.250')
+        sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, group + socket.inet_aton('0.0.0.0'))
+        sock.setblocking(False)
+        loop = asyncio.get_running_loop()
+
+        def on_probe():
+            try:
+                data, addr = sock.recvfrom(65535)
+            except BlockingIOError:
+                return
+            text = data.decode(errors='ignore')
+            if 'Probe' not in text or 'ProbeMatches' in text:
+                return
+            msg_id = re.search(r'MessageID>([^<]+)<', text)
+            reply = ('<?xml version="1.0" encoding="UTF-8"?><e:Envelope xmlns:e="http://www.w3.org/2003/05/soap-envelope" '
+                     'xmlns:w="http://schemas.xmlsoap.org/ws/2004/08/addressing" xmlns:d="http://schemas.xmlsoap.org/ws/2005/04/discovery">'
+                     f'<e:Header><w:MessageID>uuid:{uuid.uuid4()}</w:MessageID>'
+                     f'<w:RelatesTo>{msg_id.group(1) if msg_id else ""}</w:RelatesTo></e:Header>'
+                     '<e:Body><d:ProbeMatches><d:ProbeMatch>'
+                     '<d:Scopes>onvif://www.onvif.org/name/Fake%20Camera onvif://www.onvif.org/hardware/FC-1 '
+                     'onvif://www.onvif.org/mfr/HomeCamsTest</d:Scopes>'
+                     f'<d:XAddrs>http://127.0.0.1:{self.args.onvif_port}/onvif/device_service</d:XAddrs>'
+                     '</d:ProbeMatch></d:ProbeMatches></e:Body></e:Envelope>')
+            sock.sendto(reply.encode(), addr)
+
+        loop.add_reader(sock.fileno(), on_probe)
+        return sock
+
+
+def toggle_pause(*_):
+    global PAUSED
+    PAUSED = not PAUSED
+    print('picture frozen' if PAUSED else 'picture running', flush=True)
+
+
+async def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('streams', help='folder with .h264 files')
+    ap.add_argument('--port', type=int, default=18555, help='RTSP port (default 18555)')
+    ap.add_argument('--user', default='admin')
+    ap.add_argument('--password', default='TESTCD')
+    ap.add_argument('--onvif', action='store_true', help='also answer ONVIF discovery and Media requests')
+    ap.add_argument('--onvif-port', type=int, default=18580)
+    args = ap.parse_args()
+
+    cam = Camera(args)
+    asyncio.get_running_loop().add_signal_handler(signal.SIGUSR1, toggle_pause)
+    rtsp = await asyncio.start_server(cam.handle_rtsp, '127.0.0.1', args.port)
+    servers = [rtsp]
+    print(f'RTSP  rtsp://{args.user}:{args.password}@127.0.0.1:{args.port}' + ' paths: ' + ', '.join(sorted(cam.streams)), flush=True)
+    if args.onvif:
+        servers.append(await asyncio.start_server(cam.handle_http, '127.0.0.1', args.onvif_port))
+        cam.discovery_responder()
+        print(f'ONVIF http://127.0.0.1:{args.onvif_port}/onvif/device_service (discovery on UDP 3702)', flush=True)
+    await asyncio.gather(*(s.serve_forever() for s in servers))
+
+
+if __name__ == '__main__':
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass

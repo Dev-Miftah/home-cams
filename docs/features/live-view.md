@@ -1,0 +1,69 @@
+# Live view
+
+![Four cameras in the grid](../images/grid.jpg)
+
+## The grid
+
+The main window shows every camera at once. Home Cams picks the arrangement that gives the
+largest 16:9 tiles for your window: side by side in a wide window, stacked in a tall one, 2 × 2
+for four cameras, 3 × 3 for nine, and so on. Resize the window and the grid follows. The window
+remembers its size and position.
+
+Each tile shows:
+
+- the camera's **number** (its shortcut key) and **name**
+- a status pill: **LIVE · LAN** when playing directly over your network, **LIVE · CLOUD** when
+  playing through EZVIZ cloud, or *Connecting…* / *Reconnecting…* with the reason
+- the night filter state, for example **Night Auto** or **Night · Strong** while it's working
+- a **MOTION** or **PERSON** badge for a few seconds after motion detection fires
+
+To save network and CPU, the grid plays each camera's **small stream** (often 640 × 360). To use
+the HD stream in the grid instead, turn on **Settings → camera → Use HD in the grid**.
+
+Change the order of cameras with **↑ ↓** on each camera card in Settings.
+
+## Full view
+
+![Full view of one camera with the controls](../images/full-view.jpg)
+
+Click a tile, or press `1`–`9`, to open that camera full size. The small stream keeps playing
+underneath while the **HD** stream connects, then HD fades in, so the picture never goes black.
+
+Move the mouse to show the controls; they hide again after 3 seconds.
+
+| Control | |
+|---|---|
+| **All cameras** (or `Esc`) | Back to the grid |
+| **‹ ›** at the sides (or `←` `→`) | Previous / next camera |
+| **Auto / On / Off**, **Strong ▾** | [Night filter](night-filter.md) mode and strength for this camera |
+| Speaker (`M`) | Sound on or off (full view only; the grid is always silent) |
+| Dashed square (`Z`) | Draw [motion zones](motion-detection.md) |
+| Camera (`S`) | Save a [snapshot](events-and-snapshots.md) |
+| ⓘ (`I`) | Stream info: source, resolution, frame rate, bitrate, decoder, night filter |
+| Full screen (`F`) | Full screen on or off |
+
+## Staying live
+
+Home Cams watches every stream and fixes problems by itself:
+
+- **Frozen picture:** if no new frame arrives for 8 seconds (15 seconds on the cloud), the
+  stream is reopened.
+- **Dropped connection:** it retries after 1, 2, 4, 8, then every 15 seconds.
+- **Wrong password or wrong stream path:** it stops and tells you, because cameras lock you out
+  after repeated failed logins. Fix it in Settings, then click **Try again**.
+- **RTSP switched off:** it says so, with a link to the setup guide.
+- **New IP address (EZVIZ):** the camera is found again by its verification code.
+- **Away from home (EZVIZ):** the camera moves to EZVIZ cloud, and back to the direct
+  stream once it's reachable again. See [cloud fallback](cloud-fallback.md).
+
+Press `R` to reconnect by hand.
+
+## Window and Mac
+
+- **Keep window on top** (`T`, or the pin button): handy as a small monitor in a corner.
+- **Keep Mac awake while open** (Settings → App): stops the display from sleeping while Home
+  Cams is open.
+- **Full screen** (`F` or `⌃⌘F`).
+- The **View** menu lists every camera with `⌘1`…`⌘9`, plus **All Cameras** (`⌘0`).
+
+See all [keyboard shortcuts](keyboard-shortcuts.md).

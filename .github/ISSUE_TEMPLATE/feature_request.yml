@@ -1,0 +1,23 @@
+name: Feature request
+description: Suggest an idea for Home Cams
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check the [roadmap](https://github.com/Dev-Miftah/home-cams#roadmap) and existing issues first; maybe it's already planned.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do?
+      description: Describe the problem or situation, not only the solution. For example "I want to know when someone is at the gate while I'm in another room".
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could Home Cams help?
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What do you do today instead?
