@@ -257,6 +257,8 @@ class CameraStream extends ChangeNotifier {
   // On this Wi-Fi → direct RTSP (fast, no limits). Otherwise → EZVIZ cloud.
   Future<String> _pickSource() async {
     final useCloud = _config.canUseCloud(cloudReady: _cloudReady);
+    // Never found on this Wi-Fi yet: it may be here now.
+    if (!_config.hasLocal) onUnreachable?.call();
     if (_config.hasLocal) {
       final onLan = !useCloud || await RtspProbe.isPortOpen(_config.lanHost, _config.lanPort, timeout: _lanKnock);
       if (onLan) {
@@ -287,7 +289,12 @@ class CameraStream extends ChangeNotifier {
 
   // Back home (or the camera came back to this Wi-Fi): leave the cloud.
   Future<void> _maybeReturnToLan() async {
-    if (_lanCheckBusy || !_config.hasLocal) return;
+    if (!_config.hasLocal) {
+      // No local address yet: let the app look for the camera on this network.
+      onUnreachable?.call();
+      return;
+    }
+    if (_lanCheckBusy) return;
     _lanCheckBusy = true;
     try {
       final generation = _generation;

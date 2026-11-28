@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:home_cams/core/camera_brand.dart';
 import 'package:home_cams/core/camera_config.dart';
+import 'package:home_cams/services/camera_finder.dart';
 import 'package:home_cams/services/onvif.dart';
 import 'package:home_cams/services/rtsp_probe.dart';
 import 'package:home_cams/ui/camera_setup.dart';
@@ -63,6 +64,18 @@ void main() {
       for (final b in CameraBrand.values.where((b) => b != CameraBrand.ezviz)) {
         expect(cam(b).locatable, isFalse, reason: '${b.label} cameras may share one password');
       }
+    });
+
+    test('a refused code is remembered per camera, code and address', () {
+      final c = cam(CameraBrand.ezviz);
+      final key = CameraFinder.loginKey(c, '192.168.1.2');
+      expect(CameraFinder.loginKey(c, '192.168.1.3'), isNot(key), reason: 'another address');
+      expect(
+        CameraFinder.loginKey(c.copyWith(code: 'NEWONE'), '192.168.1.2'),
+        isNot(key),
+        reason: 'a corrected code is tried again',
+      );
+      expect(CameraFinder.loginKey(c.copyWith(name: 'Renamed'), '192.168.1.2'), key);
     });
 
     test('only EZVIZ cameras can use the cloud', () {

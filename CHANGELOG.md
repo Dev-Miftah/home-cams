@@ -6,6 +6,17 @@ All notable changes to Home Cams are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-11-29
+
+### Fixed
+
+- An EZVIZ camera that had only ever played through the cloud is now found on your Wi-Fi when
+  you're on the same network as the camera, without restarting the app or clicking *Search again*.
+  The app looks every few minutes and switches the camera to the direct (LAN) stream.
+- Background camera searches never send a verification code to an address that already refused
+  it, so a wrong code can't lock a camera out. Fixing the code, or clicking *Search again*,
+  tries again.
+
 ## [1.0.0] - 2026-11-26
 
 First public release.
@@ -32,5 +43,6 @@ First public release.
 - Documentation for every supported brand, features, troubleshooting and privacy.
 - A fake RTSP/ONVIF camera and end-to-end tests that run without real cameras.
 
-[Unreleased]: https://github.com/Dev-Miftah/home-cams/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/Dev-Miftah/home-cams/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/Dev-Miftah/home-cams/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/Dev-Miftah/home-cams/releases/tag/v1.0.0

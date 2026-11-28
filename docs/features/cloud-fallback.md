@@ -17,6 +17,11 @@ For each camera, every time a stream starts:
    **LIVE · CLOUD**.
 4. While on the cloud, the camera is checked again every 60 seconds. As soon as it answers on the
    network, the stream moves back to LAN.
+5. If the camera isn't at its saved address, or has never been found on your network (it has
+   always played through the cloud), Home Cams searches the network for it by its verification
+   code, at most every 5 minutes. When it's found, it switches to LAN. A code that a device has
+   refused is never sent to it again, so a typo can't lock the camera out; fix the code in
+   Settings, or click **Search again**.
 
 If a direct stream drops because the camera became unreachable (you took the MacBook out of
 the house, say), Home Cams hops to the cloud after a second.

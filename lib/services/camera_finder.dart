@@ -71,7 +71,24 @@ abstract final class CameraFinder {
 
   // Each camera has its own verification code, so a successful login tells us
   // which physical camera sits at which address.
-  static Future<FindReport> locate(List<CameraConfig> cameras, {void Function(double progress)? onProgress}) async {
+  // A code an address already refused is never sent there again: repeated failed
+  // logins lock EZVIZ cameras out. The key includes the code, so fixing it retries.
+  static String loginKey(CameraConfig cam, String ip) => '${cam.id}|${cam.code}|$ip';
+
+  static Future<FindReport> locate(
+    List<CameraConfig> cameras, {
+    void Function(double progress)? onProgress,
+    Set<String>? refused,
+  }) async {
+    final skip = refused ?? <String>{};
+    Future<bool> loginOk(CameraConfig cam, String ip) async {
+      final key = loginKey(cam, ip);
+      if (skip.contains(key)) return false;
+      final status = await RtspProbe.check(cam.copyWith(host: ip));
+      if (status == ProbeStatus.wrongCode) skip.add(key);
+      return status == ProbeStatus.ok;
+    }
+
     final subnets = await localSubnets();
     final devices = await scan(onProgress: onProgress);
     final withRtsp = devices.where((d) => d.rtspOpen).map((d) => d.ip).toList();
@@ -85,14 +102,14 @@ abstract final class CameraFinder {
 
     // Try each camera's last known address first to avoid needless failed logins.
     for (final cam in candidates) {
-      if (withRtsp.contains(cam.host) && await RtspProbe.check(cam) == ProbeStatus.ok) {
+      if (withRtsp.contains(cam.host) && await loginOk(cam, cam.host)) {
         matched[cam.id] = cam.host;
         claimed.add(cam.host);
       }
     }
     for (final cam in candidates.where((c) => !matched.containsKey(c.id))) {
       for (final ip in ezvizLike.where((ip) => !claimed.contains(ip))) {
-        if (await RtspProbe.check(cam.copyWith(host: ip, port: 554)) == ProbeStatus.ok) {
+        if (await loginOk(cam.copyWith(port: 554), ip)) {
           matched[cam.id] = ip;
           claimed.add(ip);
           break;

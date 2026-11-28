@@ -82,6 +82,7 @@ class AppController extends ChangeNotifier {
   bool get showStats => _showStats;
 
   DateTime? _lastAutoLocate;
+  final _refusedLogins = <String>{}; // see CameraFinder.loginKey
   bool _disposed = false;
   final _badgeTimers = <Timer>{};
 
@@ -329,14 +330,18 @@ class AppController extends ChangeNotifier {
 
   // ── Finding cameras on the network ──
 
-  Future<FindReport?> findCameras() async {
+  // [auto]: a background search. A search the user asks for also retries codes
+  // that were refused before (the camera may have been briefly locked).
+  Future<FindReport?> findCameras({bool auto = false}) async {
     if (_scanning) return null;
+    if (!auto) _refusedLogins.clear();
     _scanning = true;
     scanProgress.value = 0;
     notifyListeners();
     try {
       final report = await CameraFinder.locate(
         _cameras,
+        refused: _refusedLogins,
         onProgress: (p) {
           if (!_disposed) scanProgress.value = p;
         },
@@ -361,7 +366,7 @@ class AppController extends ChangeNotifier {
       return;
     }
     _lastAutoLocate = now;
-    await findCameras();
+    await findCameras(auto: true);
   }
 
   // ── App preferences ──
