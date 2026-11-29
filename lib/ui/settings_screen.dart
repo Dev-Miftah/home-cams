@@ -6,6 +6,7 @@ import '../core/camera_config.dart';
 import '../core/motion.dart';
 import '../core/night_filter.dart';
 import '../services/app_folders.dart';
+import '../services/camera_finder.dart';
 import '../services/ezviz_cloud.dart';
 import '../services/motion_store.dart';
 import '../services/rtsp_probe.dart';
@@ -264,7 +265,14 @@ class _CamerasCard extends StatelessWidget {
             for (final ip in r.rtspOff.where((ip) => !r.matched.containsValue(ip)))
               _ResultLine(ok: null, text: 'A camera at $ip has RTSP turned off (see the EZVIZ setup guide).'),
             for (final id in r.missing.where((id) => app.cameras.any((c) => c.id == id)))
-              if (app.camera(id).canUseCloud(cloudReady: app.prefs.cloudReady))
+              if (r.refusedBy[id]?.isNotEmpty ?? false)
+                _ResultLine(ok: false, text: refusedMessage(app.camera(id), r.refusedBy[id]!, r.seen))
+              else if (r.elsewhere.contains(id) && !app.camera(id).canUseCloud(cloudReady: app.prefs.cloudReady))
+                _ResultLine(
+                  ok: false,
+                  text: '${nameOf(id)} isn\'t on this Wi-Fi. Add EZVIZ cloud keys below to watch it from here.',
+                )
+              else if (app.camera(id).canUseCloud(cloudReady: app.prefs.cloudReady))
                 _ResultLine(ok: null, text: '${nameOf(id)} isn\'t on this Wi-Fi, so it plays through EZVIZ cloud.')
               else
                 _ResultLine(
@@ -309,6 +317,7 @@ class _CameraCardState extends State<_CameraCard> {
   bool _showCode = false;
   bool _testing = false;
   ProbeStatus? _testResult;
+  (bool, String)? _testNote; // a search result instead of a single check: (ok, text)
 
   CameraBrand get _brand => widget.config.brand;
 
@@ -346,7 +355,10 @@ class _CameraCardState extends State<_CameraCard> {
     super.dispose();
   }
 
-  void _onEdit() => setState(() => _testResult = null);
+  void _onEdit() => setState(() {
+    _testResult = null;
+    _testNote = null;
+  });
 
   CameraConfig get _draft {
     final b = _brand;
@@ -378,6 +390,34 @@ class _CameraCardState extends State<_CameraCard> {
 
   Future<void> _test() async {
     final draft = _draft;
+    // EZVIZ without an address: look for the camera by its code, as Save would.
+    if (draft.locatable && draft.host.isEmpty) {
+      setState(() {
+        _testing = true;
+        _testResult = null;
+        _testNote = null;
+      });
+      final cameras = [for (final c in widget.app.cameras) c.id == draft.id ? draft : c];
+      if (!cameras.any((c) => c.id == draft.id)) cameras.add(draft);
+      final report = await CameraFinder.locate(cameras, only: draft.id);
+      if (!mounted) return;
+      final ip = report.matched[draft.id];
+      final refused = report.refusedBy[draft.id] ?? const [];
+      if (ip != null) _host.text = ip;
+      final learned = report.serials[draft.id];
+      if (learned != null && _serial.text.trim().isEmpty) _serial.text = learned;
+      setState(() {
+        _testing = false;
+        _testNote = ip != null
+            ? (true, 'Connected: found at $ip. Click Save.')
+            : refused.isNotEmpty
+            ? (false, refusedMessage(draft, refused, report.seen))
+            : report.elsewhere.contains(draft.id)
+            ? (false, '${draft.name} isn\'t on this Wi-Fi. It plays through EZVIZ cloud when you\'re elsewhere.')
+            : (false, 'No EZVIZ camera answered on this network. Check it\'s on this Wi-Fi with RTSP on.');
+      });
+      return;
+    }
     if (!draft.hasLocal) {
       setState(() => _testResult = ProbeStatus.unreachable);
       return;
@@ -591,7 +631,11 @@ class _CameraCardState extends State<_CameraCard> {
               label: const Text('Setup guide'),
             ),
             const SizedBox(width: 8),
-            if (_testResult != null)
+            if (_testNote != null)
+              Expanded(
+                child: _ResultLine(ok: _testNote!.$1, text: _testNote!.$2),
+              )
+            else if (_testResult != null)
               Expanded(
                 child: _ResultLine(
                   ok: _testResult == ProbeStatus.ok ? true : (_testResult == ProbeStatus.rtspOff ? null : false),
@@ -641,9 +685,12 @@ class _CameraCardState extends State<_CameraCard> {
           value: cfg.hdInGrid,
           onChanged: (v) => app.updateCamera(cfg.copyWith(hdInGrid: v)),
           title: const Text('Use HD in the grid', style: TextStyle(color: AppColors.text, fontSize: 13)),
-          subtitle: const Text(
-            'Sharper tiles, but more network and CPU. Full view is always HD.',
-            style: TextStyle(color: AppColors.textDim, fontSize: 12),
+          subtitle: Text(
+            app.hdPaused(cfg.id)
+                ? 'The camera kept cutting its HD stream, so the grid shows the smaller stream until the app '
+                      'restarts. A weak Wi-Fi link to the camera, or other HD viewers, usually cause this.'
+                : 'Sharper tiles, but more network and CPU. Full view is always HD.',
+            style: TextStyle(color: app.hdPaused(cfg.id) ? AppColors.warn : AppColors.textDim, fontSize: 12),
           ),
         ),
         if (b.cloud)
@@ -751,6 +798,17 @@ class _MotionSection extends StatelessWidget {
       ],
     );
   }
+}
+
+// When the camera's own serial number answered at that address, the code is the
+// problem, not the search; say so plainly.
+String refusedMessage(CameraConfig cam, List<String> refused, Map<String, String> seen) {
+  final pinned = cam.serial.isNotEmpty && refused.any((ip) => (seen[ip] ?? '').contains(cam.serial.toUpperCase()));
+  return pinned
+      ? '${cam.name} is at ${refused.join(', ')}, but it didn\'t accept this verification code. If the code is '
+            'right, switch on RTSP for it in the EZVIZ app (LAN Live View → Local Server Settings).'
+      : '${cam.name}: the EZVIZ camera at ${refused.join(', ')} didn\'t accept this verification code. '
+            'Check the letters on that camera\'s sticker.';
 }
 
 class _UpperCase extends TextInputFormatter {

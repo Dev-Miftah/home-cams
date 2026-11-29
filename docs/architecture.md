@@ -88,7 +88,8 @@ tools/fake-camera/            fake RTSP/ONVIF camera, stream maker, test and scr
   so they're never searched for, and blind attempts go only to devices with port 9010 open.
   Background searches (at most every 5 minutes) run while an EZVIZ camera plays through the cloud
   or can't be reached at its saved address. A code an address refused is remembered
-  (`CameraFinder.loginKey`) and never sent there again; a search the user starts clears that list.
+  (`CameraFinder.loginKey`) and not sent there again for 30 minutes; a search the user starts
+  clears that list. *Find cameras* also reads the serials, so a camera already saved isn't added twice.
 - **mpv properties:** `cache=no`, `cache-on-disk=no`, `rtsp-transport=tcp`, `fflags=+nobuffer`
   (low latency, no disk writes in long sessions). `hwdec=no`: in this mpv build VideoToolbox
   fails the first frames of each session (VT -12909) before mpv falls back anyway.

@@ -20,8 +20,8 @@ For each camera, every time a stream starts:
 5. If the camera isn't at its saved address, or has never been found on your network (it has
    always played through the cloud), Home Cams searches the network for it by its verification
    code, at most every 5 minutes. When it's found, it switches to LAN. A code that a device has
-   refused is never sent to it again, so a typo can't lock the camera out; fix the code in
-   Settings, or click **Search again**.
+   refused isn't sent to it again for 30 minutes, so a typo can't lock the camera out; fixing the
+   code in Settings, or clicking **Search again**, tries at once.
 
 If a direct stream drops because the camera became unreachable (you took the MacBook out of
 the house, say), Home Cams hops to the cloud after a second.

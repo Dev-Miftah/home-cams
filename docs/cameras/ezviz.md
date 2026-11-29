@@ -20,7 +20,9 @@ Home Cams plays an EZVIZ camera in one of two ways, and picks by itself:
 
 ## Turn on RTSP (once per camera)
 
-EZVIZ cameras ship with RTSP switched off.
+EZVIZ cameras ship with RTSP switched off. Do this for **every** EZVIZ camera, each on its own
+Wi-Fi: *LAN Live View* only lists cameras on the same network as your phone. A camera at another
+place needs it too, the next time you're there.
 
 1. Put your phone on the **same Wi-Fi** as the camera and open the **EZVIZ app**.
 2. Tap your **profile** icon, then **Settings → LAN Live View**, then **Start Scanning**.
@@ -112,15 +114,17 @@ The developer console shows the right address for your account.
 - **H.265:** fine on the network and in the cloud. If the cloud ever shows a notice about the
   video encoding instead of live video, set the camera's encoding to H.264 in the EZVIZ app.
 - **Two-way audio, pan/tilt and SD-card playback** aren't supported. Use the EZVIZ app for those.
-- **ONVIF** is usually off on EZVIZ cameras, so *Find cameras* shows them as "EZVIZ / Hikvision
-  camera" from their open ports. That's expected.
+- **ONVIF** is usually off on EZVIZ cameras, so *Find cameras* often shows them as "EZVIZ /
+  Hikvision camera" from their open ports. When it does list one by its model name (CS-…), click
+  **Add**, keep the brand **EZVIZ** and type the verification code: Home Cams checks the code with
+  the camera's video login, not ONVIF.
 
 ## Troubleshooting
 
 | Message | What to do |
 |---|---|
 | *Camera found, but RTSP is turned off* | Switch on RTSP as described above. |
-| *Wrong verification code* | Check the 6 letters on the sticker. If you changed the camera's password in the EZVIZ app, use that one. |
+| *Wrong verification code, or RTSP is off for this camera* | First check that RTSP is on (above): with RTSP off, EZVIZ cameras can still answer and refuse even the correct code. Then check the 6 letters on the sticker (the EZVIZ app shows the same code under the camera's **Settings → Device Information**). If it still refuses the correct code after a restart, factory-reset the camera and add it to the EZVIZ app again. |
 | *not found on 192.168.x.x* | The camera isn't on this network. Check the Mac and camera use the same router, or add cloud keys. |
 | *Video Encryption is on…* | Switch off Video Encryption for that camera in the EZVIZ app, then click **Try again**. |
 | *EZVIZ cloud: AppKey or AppSecret is wrong* | Copy both keys again; check the [API server](#api-server-region). |

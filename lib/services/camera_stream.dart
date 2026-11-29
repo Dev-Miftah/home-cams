@@ -40,6 +40,7 @@ class CameraStream extends ChangeNotifier {
     this.detectIr = false,
     this.withAudio = false,
     this.onUnreachable,
+    this.onLanEnded,
     EzvizCloud? Function()? cloud,
   }) : _cloud = cloud ?? _noCloud {
     // Created up front: Player.open waits for an attached controller, so the
@@ -58,6 +59,7 @@ class CameraStream extends ChangeNotifier {
   final bool detectIr;
   final bool withAudio;
   final VoidCallback? onUnreachable;
+  final VoidCallback? onLanEnded; // the camera ended a direct (LAN) stream
   final EzvizCloud? Function() _cloud;
 
   static EzvizCloud? _noCloud() => null;
@@ -149,7 +151,9 @@ class CameraStream extends ChangeNotifier {
       ..add(player.stream.log.listen(_onLog))
       ..add(
         player.stream.completed.listen((done) {
-          if (done) _scheduleReconnect('Stream ended');
+          if (!done) return;
+          if (_source == StreamSource.lan) onLanEnded?.call();
+          _scheduleReconnect('Stream ended');
         }),
       );
     _watchdog = Timer.periodic(const Duration(seconds: 2), (_) => _tick());
@@ -326,8 +330,11 @@ class CameraStream extends ChangeNotifier {
       'cache-pause': 'no',
       'demuxer-max-back-bytes': '0',
       'demuxer-lavf-analyzeduration': '1',
+      // Silent streams ask RTSP cameras for video only: EZVIZ audio packets can trip up
+      // this FFmpeg's RTSP reader ("Error parsing AU headers") until the stream stalls.
       'demuxer-lavf-o':
           'fflags=+nobuffer+discardcorrupt,'
+          '${withAudio ? '' : 'allowed_media_types=video,'}'
           'protocol_whitelist=[${player.platform!.configuration.protocolWhitelist.join(',')}]',
       'network-timeout': '8',
       if (!withAudio) 'aid': 'no',

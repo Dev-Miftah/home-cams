@@ -280,7 +280,7 @@ class _ControlBar extends StatelessWidget {
           const SizedBox(width: 10),
           StatusPill(stream: stream),
           const SizedBox(width: 6),
-          _Badge(label: hdLive || cfg.hdInGrid ? 'HD' : 'SD', highlight: hdLive || cfg.hdInGrid),
+          _Badge(label: hdLive || app.gridHd(cfg) ? 'HD' : 'SD', highlight: hdLive || app.gridHd(cfg)),
           MotionBadge(event: app.eventFor(cfg.id)),
           const Spacer(),
           _NightControls(app: app, stream: stream),

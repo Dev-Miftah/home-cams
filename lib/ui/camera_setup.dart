@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import '../core/camera_brand.dart';
 import '../core/camera_config.dart';
 import '../services/camera_finder.dart';
+import '../services/ezviz_discovery.dart';
 import '../services/onvif.dart';
+import '../services/rtsp_probe.dart';
 import '../state/app_controller.dart';
 import 'theme.dart';
 
@@ -96,6 +98,7 @@ class _FindDialogState extends State<_FindDialog> {
   bool _searching = false;
   double _progress = 0;
   List<_Found> _results = const [];
+  Map<String, String> _serials = const {}; // ip → EZVIZ serial announced on the network
 
   @override
   void initState() {
@@ -116,8 +119,13 @@ class _FindDialogState extends State<_FindDialog> {
         if (mounted) setState(() => _progress = p);
       },
     ).catchError((_) => <FoundDevice>[]);
+    final ezvizF = EzvizDiscovery.probe().catchError((_) => <DiscoveredCamera>[]);
     final onvif = await onvifF;
     final scan = await scanF;
+    final serials = {
+      for (final d in await ezvizF)
+        if (CameraFinder.shortSerial(d.serial) != null) d.ip: CameraFinder.shortSerial(d.serial)!,
+    };
     final byIp = <String, _Found>{};
     for (final d in onvif) {
       byIp.putIfAbsent(d.ip, () => _Found(d.ip)).onvif = d;
@@ -128,13 +136,22 @@ class _FindDialogState extends State<_FindDialog> {
     if (!mounted) return;
     setState(() {
       _searching = false;
+      _serials = serials;
       _results = byIp.values.toList()..sort((a, b) => _ipKey(a.ip).compareTo(_ipKey(b.ip)));
     });
   }
 
   static int _ipKey(String ip) => ip.split('.').fold(0, (v, p) => v * 256 + (int.tryParse(p) ?? 0));
 
-  bool _added(String ip) => widget.app.cameras.any((c) => c.lanHost == ip);
+  // Matched by address, or by the serial number the camera announces, so a camera that
+  // so far only played through the cloud isn't added a second time.
+  CameraConfig? _existing(String ip) {
+    final serial = _serials[ip];
+    for (final c in widget.app.cameras) {
+      if (c.lanHost == ip || (serial != null && c.serial.toUpperCase() == serial)) return c;
+    }
+    return null;
+  }
 
   Future<void> _add(_Found f) async {
     final app = widget.app;
@@ -142,12 +159,12 @@ class _FindDialogState extends State<_FindDialog> {
     if (f.onvif != null) {
       id = await showDialog<String>(
         context: context,
-        builder: (_) => _OnvifLoginDialog(app: app, device: f.onvif!),
+        builder: (_) => _OnvifLoginDialog(app: app, device: f.onvif!, serial: _serials[f.ip]),
       );
     } else {
       final brand = await showBrandPicker(context);
       if (brand == null) return;
-      final cam = CameraConfig.create(brand, app.nextCameraName()).copyWith(host: f.ip);
+      final cam = CameraConfig.create(brand, app.nextCameraName()).copyWith(host: f.ip, serial: _serials[f.ip]);
       await app.addCamera(cam);
       id = cam.id;
     }
@@ -202,8 +219,11 @@ class _FindDialogState extends State<_FindDialog> {
                           '${f.ip}${f.onvif != null ? ' · ONVIF' : ''}${f.rtspOpen ? ' · RTSP' : ''}',
                           style: const TextStyle(color: AppColors.textDim, fontSize: 12),
                         ),
-                        trailing: _added(f.ip)
-                            ? const Text('Added', style: TextStyle(color: AppColors.live, fontSize: 12.5))
+                        trailing: _existing(f.ip) != null
+                            ? Text(
+                                'Added · ${_existing(f.ip)!.name}',
+                                style: const TextStyle(color: AppColors.live, fontSize: 12.5),
+                              )
                             : FilledButton.tonal(onPressed: () => _add(f), child: const Text('Add')),
                       ),
                   ],
@@ -222,9 +242,10 @@ class _FindDialogState extends State<_FindDialog> {
 
 // Asks for the camera's login, then reads its real stream addresses over ONVIF.
 class _OnvifLoginDialog extends StatefulWidget {
-  const _OnvifLoginDialog({required this.app, required this.device});
+  const _OnvifLoginDialog({required this.app, required this.device, this.serial});
   final AppController app;
   final OnvifDevice device;
+  final String? serial; // from EZVIZ discovery, so the new camera can use the cloud too
 
   @override
   State<_OnvifLoginDialog> createState() => _OnvifLoginDialogState();
@@ -234,6 +255,7 @@ class _OnvifLoginDialogState extends State<_OnvifLoginDialog> {
   late CameraBrand _brand = CameraBrand.guess(widget.device.title);
   late final _user = TextEditingController(text: _brand.defaultUser.isEmpty ? 'admin' : _brand.defaultUser);
   final _pass = TextEditingController();
+  bool _showPass = false;
   bool _busy = false;
   String? _error;
 
@@ -250,19 +272,41 @@ class _OnvifLoginDialogState extends State<_OnvifLoginDialog> {
       _error = null;
     });
     try {
-      final s = await Onvif.streams(widget.device, _user.text.trim(), _pass.text);
-      final cam = cameraFromOnvif(
-        brand: _brand,
-        name: widget.device.name.isNotEmpty ? widget.device.name : widget.app.nextCameraName(),
-        ip: widget.device.ip,
-        streams: s,
-        user: _user.text.trim(),
-        password: _pass.text,
-      );
+      final ip = widget.device.ip;
+      final user = _user.text.trim();
+      final password = _brand.upperCasePassword ? _pass.text.trim().toUpperCase() : _pass.text;
+      final name = widget.device.name.isNotEmpty ? widget.device.name : widget.app.nextCameraName();
+      CameraConfig? cam;
+      String? error;
+
+      // EZVIZ's ONVIF is usually off or uses another login, so its verification code
+      // is checked on the video login instead (one attempt, not two).
+      if (_brand != CameraBrand.ezviz) {
+        try {
+          final streams = await Onvif.streams(widget.device, user, password);
+          cam = cameraFromOnvif(brand: _brand, name: name, ip: ip, streams: streams, user: user, password: password);
+        } on OnvifException catch (e) {
+          error = e.message;
+        }
+      }
+      // ONVIF failed (some brands keep a separate ONVIF user): try the brand's usual video login.
+      if (cam == null && _brand != CameraBrand.other) {
+        final preset = presetCamera(brand: _brand, name: name, ip: ip, user: user, password: password);
+        final status = await RtspProbe.check(preset);
+        if (status == ProbeStatus.ok) {
+          cam = preset;
+        } else if (error == null || (status != ProbeStatus.unreachable && status != ProbeStatus.error)) {
+          error = status.messageFor(_brand);
+        }
+      }
+
+      if (cam == null) {
+        if (mounted) setState(() => _error = error ?? 'Could not add the camera');
+        return;
+      }
+      if (widget.serial != null && cam.serial.isEmpty) cam = cam.copyWith(serial: widget.serial);
       await widget.app.addCamera(cam);
       if (mounted) Navigator.pop(context, cam.id);
-    } on OnvifException catch (e) {
-      setState(() => _error = e.message);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -299,8 +343,16 @@ class _OnvifLoginDialogState extends State<_OnvifLoginDialog> {
             const SizedBox(height: 10),
             TextField(
               controller: _pass,
-              obscureText: true,
-              decoration: InputDecoration(labelText: _brand.passwordLabel),
+              obscureText: !_showPass,
+              decoration: InputDecoration(
+                labelText: _brand.passwordLabel,
+                suffixIcon: IconButton(
+                  tooltip: _showPass ? 'Hide' : 'Show',
+                  iconSize: 18,
+                  onPressed: () => setState(() => _showPass = !_showPass),
+                  icon: Icon(_showPass ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+                ),
+              ),
               onSubmitted: (_) => _connect(),
             ),
             if (_error != null) ...[
@@ -322,6 +374,15 @@ class _OnvifLoginDialogState extends State<_OnvifLoginDialog> {
     );
   }
 }
+
+// The brand's usual RTSP setup at this address, for cameras added without ONVIF.
+CameraConfig presetCamera({
+  required CameraBrand brand,
+  required String name,
+  required String ip,
+  required String user,
+  required String password,
+}) => CameraConfig.create(brand, name).copyWith(host: ip, username: user, code: password);
 
 // A brand preset when the camera's ONVIF stream path matches it (so the brand's
 // guide and options apply); otherwise the exact ONVIF addresses as "Other".

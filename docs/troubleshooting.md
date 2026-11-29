@@ -27,8 +27,12 @@ app: see your [brand's guide](getting-started.md#2-turn-on-rtsp-in-the-camera).
 
 ### "Wrong verification code" / "Wrong user name or password"
 
-- **EZVIZ:** the verification code is the 6 capital letters on the camera's sticker, unless you
-  changed it in the EZVIZ app.
+- **EZVIZ:** first make sure RTSP is on for that camera ([how](cameras/ezviz.md#turn-on-rtsp-once-per-camera)).
+  With RTSP off, EZVIZ cameras can refuse even the correct code. The code is the 6 capital letters on
+  the sticker, also shown in the EZVIZ app under the camera's **Settings → Device Information**.
+  If RTSP is on and the camera still refuses the code from its own sticker (even after a restart),
+  its local password no longer matches the code. A factory reset (hold the reset button for about
+  10 seconds, then add it to the EZVIZ app again) brings the sticker code back.
 - **Tapo:** use the *camera account* from the Tapo app, not your TP-Link ID.
 - **Hikvision, Dahua, Reolink:** the camera's own admin password, not your cloud account.
 
@@ -54,6 +58,14 @@ The camera is reachable and the login is right, but it has no stream at that pat
 
 Home Cams reopens a frozen stream after 8 seconds by itself; frequent *Reconnecting…* means the
 network is dropping data.
+
+### "Reconnecting… Stream ended" again and again with *Use HD in the grid*
+
+The camera itself is cutting its HD stream. It usually can't send HD fast enough over its Wi-Fi,
+or too many apps watch it in HD at once (Home Cams, the brand's app, another computer). Home Cams
+switches that tile to the smaller stream after three cuts. To keep HD in the grid, improve the
+camera's Wi-Fi (move the router or add an extender), lower the camera's HD quality in its own
+app, or close other HD viewers.
 
 ### Grey or smeared picture for a moment
 

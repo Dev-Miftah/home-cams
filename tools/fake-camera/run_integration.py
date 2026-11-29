@@ -84,6 +84,10 @@ def run_tests(cmd, camera, start):
             os.kill(camera['main'].pid, signal.SIGUSR1)
         elif '@@ SAW_RECONNECTING' in line:
             later(3, lambda: os.kill(camera['main'].pid, signal.SIGUSR1))
+        elif '@@ READY_FOR_CUT' in line:
+            # A camera that drops the session and is back at once (like an overloaded one).
+            camera['main'].terminate()
+            later(1.0, restart_main)
         elif '@@ READY_FOR_KILL' in line:
             camera['main'].terminate()
             later(6, restart_main)

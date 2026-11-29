@@ -87,7 +87,8 @@ enum CameraBrand {
   // Best guess from an ONVIF manufacturer / model string.
   static CameraBrand guess(String text) {
     final t = text.toLowerCase();
-    if (t.contains('ezviz')) return CameraBrand.ezviz;
+    // EZVIZ model names start with "CS-" (e.g. CS-H6c-R105-1L3WF) and often name no maker.
+    if (t.contains('ezviz') || RegExp(r'(^|\s)cs-[a-z0-9]').hasMatch(t)) return CameraBrand.ezviz;
     if (t.contains('hikvision') || t.contains('annke') || t.contains('hiwatch')) return CameraBrand.hikvision;
     if (t.contains('dahua') || t.contains('imou') || t.contains('amcrest') || t.contains('lorex')) {
       return CameraBrand.dahua;

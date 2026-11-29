@@ -21,6 +21,12 @@ If the stream address matches the brand's usual one, the camera gets that brand'
 its setup guide and options). Otherwise it's added as **Other** with the exact addresses the
 camera reported.
 
+- **EZVIZ** cameras skip ONVIF: their verification code is checked with the camera's video
+  (RTSP) login, because EZVIZ's ONVIF is usually off or uses another login.
+- For other brands, if the ONVIF login fails, Home Cams tries the brand's usual video login with
+  the same user name and password before giving up. This helps cameras such as Hikvision, whose
+  ONVIF user is separate from `admin`.
+
 ## How it works
 
 - **Discovery:** Home Cams sends a WS-Discovery message to the multicast address

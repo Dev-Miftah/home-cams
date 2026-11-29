@@ -82,7 +82,15 @@ class AppController extends ChangeNotifier {
   bool get showStats => _showStats;
 
   DateTime? _lastAutoLocate;
-  final _refusedLogins = <String>{}; // see CameraFinder.loginKey
+  final _refusedLogins = <String, DateTime>{}; // see CameraFinder.loginKey
+
+  // Cameras whose HD stream kept getting cut by the camera (weak Wi-Fi, too many HD
+  // viewers): their grid falls back to the small stream until the setting changes or
+  // the app restarts. The saved setting is left alone.
+  final _hdPaused = <String>{};
+  final _hdEnds = <String, List<DateTime>>{};
+  bool hdPaused(String id) => _hdPaused.contains(id);
+  bool gridHd(CameraConfig c) => c.hdInGrid && !_hdPaused.contains(c.id);
   bool _disposed = false;
   final _badgeTimers = <Timer>{};
 
@@ -107,16 +115,41 @@ class AppController extends ChangeNotifier {
   void _startGrid(CameraConfig c) {
     final stream = CameraStream(
       c,
-      hd: c.hdInGrid,
+      hd: gridHd(c),
       ir: _irFor(c.id),
       detectIr: true,
       onUnreachable: () {
         if (_cameras.any((x) => x.id == c.id && x.locatable)) unawaited(_autoLocate());
       },
+      onLanEnded: () => _onGridEnded(c.id),
       cloud: () => _cloud,
     );
     _grid[c.id] = stream;
     stream.start();
+  }
+
+  // Three cut-offs of the HD grid stream within 3 minutes: show the small stream instead.
+  void _onGridEnded(String id) {
+    if (_disposed || !_cameras.any((c) => c.id == id)) return;
+    final cam = camera(id);
+    if (!gridHd(cam)) return;
+    final now = DateTime.now();
+    final ends = (_hdEnds[id] ??= [])
+      ..add(now)
+      ..removeWhere((t) => now.difference(t) > const Duration(minutes: 3));
+    if (ends.length < 3) return;
+    debugPrint('[${cam.name}] HD stream keeps getting cut; the grid shows the small stream');
+    _hdPaused.add(id);
+    _hdEnds.remove(id);
+    final old = _grid[id];
+    if (old != null) _retire(old);
+    _startGrid(cam);
+    _syncDetectStreams();
+    if (_focusedId == id && _focusStream == null) {
+      _focusedId = null;
+      openFocus(id);
+    }
+    notifyListeners();
   }
 
   IrSignal _irFor(String id) => _ir.putIfAbsent(id, IrSignal.new);
@@ -134,7 +167,7 @@ class AppController extends ChangeNotifier {
     _disposeFocusStream();
     _focusedId = id;
     final c = camera(id);
-    if (canPlay(c) && !c.hdInGrid) {
+    if (canPlay(c) && !gridHd(c)) {
       final shared = _detectHd[id];
       _focusShared = shared != null;
       _focusStream =
@@ -170,7 +203,7 @@ class AppController extends ChangeNotifier {
 
   void _syncDetectStreams() {
     for (final c in _cameras) {
-      final want = c.motion.enabled && c.motion.highDetail && canPlay(c) && !c.hdInGrid;
+      final want = c.motion.enabled && c.motion.highDetail && canPlay(c) && !c.hdInGrid && !hdPaused(c.id);
       final have = _detectHd[c.id];
       if (want && have == null) {
         _detectHd[c.id] = CameraStream(c, hd: true, ir: _irFor(c.id), withAudio: true, cloud: () => _cloud)..start();
@@ -283,6 +316,8 @@ class AppController extends ChangeNotifier {
 
     final grid = _grid[next.id]!;
     if (prev.hdInGrid != next.hdInGrid) {
+      _hdPaused.remove(next.id);
+      _hdEnds.remove(next.id);
       _retire(grid);
       _startGrid(next);
     } else {
@@ -349,7 +384,10 @@ class AppController extends ChangeNotifier {
       if (_disposed) return report;
       for (final e in report.matched.entries) {
         final c = camera(e.key);
-        if (c.host != e.value || c.port != 554) await updateCamera(c.copyWith(host: e.value, port: 554));
+        final serial = c.serial.isEmpty ? report.serials[c.id] : null;
+        if (c.host != e.value || c.port != 554 || serial != null) {
+          await updateCamera(c.copyWith(host: e.value, port: 554, serial: serial));
+        }
       }
       _lastReport = report;
       return report;

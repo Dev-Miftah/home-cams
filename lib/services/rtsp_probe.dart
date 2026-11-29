@@ -20,9 +20,13 @@ enum ProbeStatus {
   const ProbeStatus(this.message);
   final String message;
 
-  // Only EZVIZ calls the camera password a verification code.
-  String messageFor(CameraBrand brand) =>
-      this == wrongCode && brand != CameraBrand.ezviz ? 'Wrong user name or password' : message;
+  // Only EZVIZ calls the camera password a verification code. EZVIZ cameras with
+  // RTSP switched off can still answer, and refuse even the right code.
+  String messageFor(CameraBrand brand) => switch ((this, brand)) {
+    (wrongCode, CameraBrand.ezviz) => 'Wrong verification code, or RTSP is off for this camera',
+    (wrongCode, _) => 'Wrong user name or password',
+    _ => message,
+  };
 }
 
 // Talks just enough RTSP to verify address + code without starting a video stream.

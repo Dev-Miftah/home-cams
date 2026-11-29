@@ -332,6 +332,44 @@ void main() {
     await Future<void>.delayed(const Duration(seconds: 1));
   }, timeout: const Timeout(Duration(minutes: 3)));
 
+  testWidgets('HD grid falls back to the small stream when the camera keeps cutting it', (tester) async {
+    if (!_reconnect) return;
+    await windowManager.ensureInitialized();
+    final app = AppController(
+      _MemoryStore([
+        CameraConfig(
+          id: 'h',
+          name: 'HD tile',
+          host: _host,
+          port: _port,
+          code: _code,
+          mainPath: _dayMain.isEmpty ? CameraConfig.defaultMainPath : _dayMain,
+          subPath: _daySub.isEmpty ? CameraConfig.defaultSubPath : _daySub,
+          hdInGrid: true,
+        ),
+      ]),
+      MotionStore(await Directory.systemTemp.createTemp('hc_hd')),
+    );
+    await app.init();
+    await tester.pumpWidget(RepaintBoundary(child: HomeCamsApp(app: app)));
+    for (var i = 1; i <= 3; i++) {
+      await _waitFor(() => app.gridStream('h').isLive, const Duration(seconds: 40), 'HD tile live before cut $i');
+      expect(app.gridStream('h').hd, isTrue);
+      _mark('READY_FOR_CUT');
+      await _waitFor(() => !app.gridStream('h').isLive, const Duration(seconds: 15), 'cut $i noticed');
+    }
+    await _waitFor(() => app.hdPaused('h'), const Duration(seconds: 15), 'HD paused after 3 cuts');
+    await _waitFor(
+      () => app.gridStream('h').isLive && !app.gridStream('h').hd,
+      const Duration(seconds: 40),
+      'small stream live in the tile',
+    );
+    expect(app.camera('h').hdInGrid, isTrue, reason: 'the saved setting is left alone');
+    _mark('hd fallback: tile plays the small stream after 3 cuts');
+    app.dispose();
+    await Future<void>.delayed(const Duration(seconds: 1));
+  }, timeout: const Timeout(Duration(minutes: 4)));
+
   testWidgets('switches between this Wi-Fi and EZVIZ cloud by itself', (tester) async {
     if (_lanPort == 0) return;
     CameraStream.lanRecheckTicks = 2; // check for the LAN every 4 s instead of 60 s

@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:home_cams/core/camera_brand.dart';
 import 'package:home_cams/core/camera_config.dart';
 import 'package:home_cams/services/camera_finder.dart';
+import 'package:home_cams/services/ezviz_discovery.dart';
 import 'package:home_cams/services/onvif.dart';
 import 'package:home_cams/services/rtsp_probe.dart';
 import 'package:home_cams/ui/camera_setup.dart';
@@ -94,7 +95,7 @@ void main() {
     });
 
     test('a wrong login is described in the brand\'s own words', () {
-      expect(ProbeStatus.wrongCode.messageFor(CameraBrand.ezviz), 'Wrong verification code');
+      expect(ProbeStatus.wrongCode.messageFor(CameraBrand.ezviz), contains('RTSP is off'));
       expect(ProbeStatus.wrongCode.messageFor(CameraBrand.hikvision), 'Wrong user name or password');
       expect(ProbeStatus.rtspOff.messageFor(CameraBrand.tapo), ProbeStatus.rtspOff.message);
     });
@@ -106,6 +107,64 @@ void main() {
       expect(CameraBrand.guess('Reolink RLC-510A'), CameraBrand.reolink);
       expect(CameraBrand.guess('TP-Link Tapo C200'), CameraBrand.tapo);
       expect(CameraBrand.guess('Acme Cam'), CameraBrand.other);
+      expect(CameraBrand.guess('CS-H6c-R105-1L3WF'), CameraBrand.ezviz, reason: 'EZVIZ model names start with CS-');
+      expect(CameraBrand.guess('IPCamera CS-C6N-A0-1C2WFR'), CameraBrand.ezviz);
+      expect(CameraBrand.guess('Focus-Cam X1'), CameraBrand.other, reason: '"cs-" inside a word is not EZVIZ');
+    });
+  });
+
+  group('camera search by serial number', () {
+    const homeIp = '192.168.1.60';
+    final cam1 = CameraConfig.create(CameraBrand.ezviz, 'Camera 1').copyWith(code: 'ABCDEF', serial: 'AB1234567');
+    final cam2 = CameraConfig.create(
+      CameraBrand.ezviz,
+      'Camera 2',
+    ).copyWith(code: 'GHIJKL', serial: 'CD7654321', host: homeIp);
+    const cam2Here = DiscoveredCamera(ip: homeIp, serial: 'CS-H6c-R105-1L3WF0120241201CCRRCD7654321');
+
+    test('reads the serial and address from a discovery answer', () {
+      const xml =
+          '<?xml version="1.0" encoding="UTF-8"?><ProbeMatch><Uuid>X</Uuid><Types>inquiry</Types>'
+          '<DeviceType>799057</DeviceType><DeviceDescription>CS-H6c-R105-1L3WF</DeviceDescription>'
+          '<DeviceSN>CS-H6c-R105-1L3WF0120241201CCRRCD7654321</DeviceSN><IPv4Address>192.168.1.60</IPv4Address>'
+          '</ProbeMatch>';
+      final d = EzvizDiscovery.parse(xml, '10.0.0.1')!;
+      expect(d.ip, homeIp);
+      expect(d.hasSerial('CD7654321'), isTrue);
+      expect(d.hasSerial('AB1234567'), isFalse);
+      expect(EzvizDiscovery.parse('<Other/>', '10.0.0.1'), isNull);
+      expect(EzvizDiscovery.probeMessage('abc'), contains('<Types>inquiry</Types>'));
+    });
+
+    test('the 9-character EZVIZ serial is taken from the end of the device serial', () {
+      expect(CameraFinder.shortSerial(cam2Here.serial), 'CD7654321');
+      expect(CameraFinder.shortSerial('short'), isNull);
+      expect(CameraFinder.shortSerial('DS-2CD2143G2-I20230101AAWR-not-a-serial'), isNull);
+    });
+
+    test('a camera that is not on this network gets no login attempts at all', () {
+      final plan = CameraFinder.planLogins([cam1, cam2], [cam2Here], withRtsp: [homeIp], ezvizLike: [homeIp]);
+      expect(plan.elsewhere, [cam1.id], reason: "Camera 1's code must never be sent to Camera 2");
+      expect(plan.targets[cam1.id], isNull);
+      expect(plan.targets[cam2.id], [homeIp]);
+    });
+
+    test("a camera without a serial is never tried on another saved camera's address", () {
+      final noSerial = cam1.copyWith(serial: '');
+      final plan = CameraFinder.planLogins(
+        [noSerial, cam2],
+        [cam2Here],
+        withRtsp: [homeIp, '192.168.1.70'],
+        ezvizLike: [homeIp, '192.168.1.70'],
+      );
+      expect(plan.targets[noSerial.id], ['192.168.1.70']);
+    });
+
+    test('without discovery answers the search falls back to EZVIZ-looking devices', () {
+      final plan = CameraFinder.planLogins([cam1, cam2], const [], withRtsp: [homeIp], ezvizLike: [homeIp]);
+      expect(plan.elsewhere, isEmpty);
+      expect(plan.targets[cam2.id], [homeIp], reason: 'its saved address first');
+      expect(plan.targets[cam1.id], [homeIp]);
     });
   });
 
@@ -166,6 +225,19 @@ void main() {
       expect(Onvif.parseMediaUrl(caps), 'http://192.168.1.64/onvif/Media');
       expect(Onvif.parseProfileTokens(profiles), ['Profile_1', 'Profile_2']);
       expect(Onvif.parseStreamUri(uri), 'rtsp://192.168.1.64:554/Streaming/Channels/101?transportmode=unicast');
+    });
+
+    test('a camera added without ONVIF gets its brand preset at that address', () {
+      final cam = presetCamera(
+        brand: CameraBrand.ezviz,
+        name: 'Gate',
+        ip: '192.168.1.2',
+        user: 'admin',
+        password: 'ABCDEF',
+      );
+      expect(cam.brand, CameraBrand.ezviz);
+      expect(cam.streamUrl(hd: false), 'rtsp://admin:ABCDEF@192.168.1.2:554/h264/ch1/sub/av_stream');
+      expect(cam.locatable, isTrue);
     });
 
     test('a camera whose ONVIF path matches its brand uses the brand preset', () {

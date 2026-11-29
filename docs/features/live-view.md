@@ -48,6 +48,9 @@ Home Cams watches every stream and fixes problems by itself:
 
 - **Frozen picture:** if no new frame arrives for 8 seconds (15 seconds on the cloud), the
   stream is reopened.
+- **HD keeps dropping:** with *Use HD in the grid* on, if the camera cuts its HD stream three
+  times within 3 minutes, the tile switches to the camera's smaller stream. HD is tried again
+  after you change the setting or restart the app.
 - **Dropped connection:** it retries after 1, 2, 4, 8, then every 15 seconds.
 - **Wrong password or wrong stream path:** it stops and tells you, because cameras lock you out
   after repeated failed logins. Fix it in Settings, then click **Try again**.
