@@ -63,9 +63,15 @@ network is dropping data.
 
 The camera itself is cutting its HD stream. It usually can't send HD fast enough over its Wi-Fi,
 or too many apps watch it in HD at once (Home Cams, the brand's app, another computer). Home Cams
-switches that tile to the smaller stream after three cuts. To keep HD in the grid, improve the
+switches that tile to the smaller stream after two drops. To keep HD in the grid, improve the
 camera's Wi-Fi (move the router or add an extender), lower the camera's HD quality in its own
 app, or close other HD viewers.
+
+### The picture turns flat grey with blocky smears
+
+The camera sent damaged video data, usually HD over a weak Wi-Fi link, or with too many HD viewers
+at once. Home Cams restarts the stream by itself within about 10 seconds. If it keeps happening on
+one camera, turn off *Use HD in the grid* for it and improve its Wi-Fi.
 
 ### Grey or smeared picture for a moment
 

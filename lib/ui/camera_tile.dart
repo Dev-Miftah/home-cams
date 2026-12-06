@@ -97,6 +97,9 @@ class CameraVideo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Video(
+      // media_kit's Video keeps watching the player it started with; when a tile
+      // switches to a new stream it must get a fresh widget, or it stays black.
+      key: ObjectKey(stream.controller),
       controller: stream.controller,
       controls: NoVideoControls,
       // Wakelock is handled app-wide by the "Keep Mac awake" setting; live

@@ -6,6 +6,26 @@ All notable changes to Home Cams are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-06
+
+### Fixed
+
+- A direct (LAN) stream that freezes or drops while playing reconnects within a second, without
+  a test login first. The test login is still used when a stream can't start at all.
+- The HD fallback now counts every drop of a playing HD grid stream, freezes included, and
+  switches the tile to the camera's smaller stream after two drops within 3 minutes.
+- Background camera searches no longer log in to cameras that are already playing on the
+  network, so they don't add sessions to a camera that's busy streaming.
+- Grid tiles ask the camera for audio again, as in 1.0.0 (the "video only" change in 1.0.1 didn't
+  help).
+- Full view keeps a black band above and below the picture, so the control bar never covers it,
+  whatever the window's shape.
+- A tile no longer turns black (while still saying LIVE) after it switches to another stream,
+  for example after the HD fallback or after changing *Use HD in the grid*.
+- When damaged camera data leaves the picture flat grey while it keeps "playing", Home Cams
+  notices and restarts the stream. It only does so after the decoder reported damage, so a plain
+  grey wall never triggers it.
+
 ## [1.0.1] - 2026-11-29
 
 ### Fixed
@@ -67,6 +87,7 @@ First public release.
 - Documentation for every supported brand, features, troubleshooting and privacy.
 - A fake RTSP/ONVIF camera and end-to-end tests that run without real cameras.
 
-[Unreleased]: https://github.com/Dev-Miftah/home-cams/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/Dev-Miftah/home-cams/compare/v1.0.2...HEAD
+[1.0.2]: https://github.com/Dev-Miftah/home-cams/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/Dev-Miftah/home-cams/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/Dev-Miftah/home-cams/releases/tag/v1.0.0

@@ -145,6 +145,7 @@ abstract final class CameraFinder {
     void Function(double progress)? onProgress,
     Map<String, DateTime>? refused,
     String? only, // try logins for this camera only; the others still tell addresses apart
+    Set<String> playing = const {}, // camera ids already playing from their saved address: no login
   }) async {
     final skip = refused ?? <String, DateTime>{};
     final refusedBy = <String, List<String>>{};
@@ -181,8 +182,13 @@ abstract final class CameraFinder {
     final claimed = <String>{};
     // Cameras pinned to an address by their serial go first, so blind attempts never take that address.
     final order = [...candidates]..sort((a, b) => (b.serial.isNotEmpty ? 1 : 0) - (a.serial.isNotEmpty ? 1 : 0));
+    for (final cam in order.where((c) => playing.contains(c.id))) {
+      matched[cam.id] = cam.host;
+      claimed.add(cam.host);
+    }
     for (final cam in order) {
       if (only != null && cam.id != only) continue;
+      if (matched.containsKey(cam.id)) continue;
       for (final ip in plan.targets[cam.id] ?? const <String>[]) {
         if (claimed.contains(ip)) continue;
         if (await loginOk(cam.copyWith(port: 554), ip)) {

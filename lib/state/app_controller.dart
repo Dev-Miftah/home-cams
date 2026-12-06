@@ -121,15 +121,15 @@ class AppController extends ChangeNotifier {
       onUnreachable: () {
         if (_cameras.any((x) => x.id == c.id && x.locatable)) unawaited(_autoLocate());
       },
-      onLanEnded: () => _onGridEnded(c.id),
+      onLanDropped: () => _onGridDropped(c.id),
       cloud: () => _cloud,
     );
     _grid[c.id] = stream;
     stream.start();
   }
 
-  // Three cut-offs of the HD grid stream within 3 minutes: show the small stream instead.
-  void _onGridEnded(String id) {
+  // Two drops of the playing HD grid stream within 3 minutes: show the small stream.
+  void _onGridDropped(String id) {
     if (_disposed || !_cameras.any((c) => c.id == id)) return;
     final cam = camera(id);
     if (!gridHd(cam)) return;
@@ -137,7 +137,7 @@ class AppController extends ChangeNotifier {
     final ends = (_hdEnds[id] ??= [])
       ..add(now)
       ..removeWhere((t) => now.difference(t) > const Duration(minutes: 3));
-    if (ends.length < 3) return;
+    if (ends.length < 2) return;
     debugPrint('[${cam.name}] HD stream keeps getting cut; the grid shows the small stream');
     _hdPaused.add(id);
     _hdEnds.remove(id);
@@ -376,6 +376,10 @@ class AppController extends ChangeNotifier {
     try {
       final report = await CameraFinder.locate(
         _cameras,
+        playing: {
+          for (final e in _grid.entries)
+            if (e.value.isLive && e.value.source == StreamSource.lan) e.key,
+        },
         refused: _refusedLogins,
         onProgress: (p) {
           if (!_disposed) scanProgress.value = p;

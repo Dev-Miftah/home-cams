@@ -332,7 +332,7 @@ void main() {
     await Future<void>.delayed(const Duration(seconds: 1));
   }, timeout: const Timeout(Duration(minutes: 3)));
 
-  testWidgets('HD grid falls back to the small stream when the camera keeps cutting it', (tester) async {
+  testWidgets('HD grid falls back to the small stream when the camera keeps dropping it', (tester) async {
     if (!_reconnect) return;
     await windowManager.ensureInitialized();
     final app = AppController(
@@ -352,20 +352,25 @@ void main() {
     );
     await app.init();
     await tester.pumpWidget(RepaintBoundary(child: HomeCamsApp(app: app)));
-    for (var i = 1; i <= 3; i++) {
-      await _waitFor(() => app.gridStream('h').isLive, const Duration(seconds: 40), 'HD tile live before cut $i');
-      expect(app.gridStream('h').hd, isTrue);
-      _mark('READY_FOR_CUT');
-      await _waitFor(() => !app.gridStream('h').isLive, const Duration(seconds: 15), 'cut $i noticed');
-    }
-    await _waitFor(() => app.hdPaused('h'), const Duration(seconds: 15), 'HD paused after 3 cuts');
+    // Drop 1: the picture freezes (the camera stops sending but keeps the connection).
+    await _waitFor(() => app.gridStream('h').isLive, const Duration(seconds: 40), 'HD tile live');
+    expect(app.gridStream('h').hd, isTrue);
+    _mark('READY_FOR_FREEZE');
+    await _waitFor(() => !app.gridStream('h').isLive, const Duration(seconds: 20), 'freeze noticed');
+    _mark('SAW_RECONNECTING freeze');
+    expect(app.hdPaused('h'), isFalse, reason: 'one drop is not enough');
+    // Drop 2: the camera closes the stream.
+    await _waitFor(() => app.gridStream('h').isLive, const Duration(seconds: 40), 'HD tile live again');
+    expect(app.gridStream('h').hd, isTrue);
+    _mark('READY_FOR_CUT');
+    await _waitFor(() => app.hdPaused('h'), const Duration(seconds: 15), 'HD paused after a freeze and a cut');
     await _waitFor(
       () => app.gridStream('h').isLive && !app.gridStream('h').hd,
       const Duration(seconds: 40),
       'small stream live in the tile',
     );
     expect(app.camera('h').hdInGrid, isTrue, reason: 'the saved setting is left alone');
-    _mark('hd fallback: tile plays the small stream after 3 cuts');
+    _mark('hd fallback: tile plays the small stream after a freeze and a cut');
     app.dispose();
     await Future<void>.delayed(const Duration(seconds: 1));
   }, timeout: const Timeout(Duration(minutes: 4)));

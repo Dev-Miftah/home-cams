@@ -78,6 +78,14 @@ Several steps keep false alarms down:
   straight distance across the strip.
 - After a picture is saved, that camera waits 5 seconds before saving the next one.
 
+## Zones seem to have moved
+
+Zones are fixed to the picture. If they no longer cover the right spot, the camera itself turned.
+Pan/tilt cameras (such as the EZVIZ H6c) can do that by themselves: **smart tracking** follows
+movement, and at night insects near the infrared lights count as movement. A privacy mode or a
+patrol schedule can also move the lens. Turn smart tracking off in the camera's app (and set a
+home position if it has one), then redraw the zones once.
+
 ## Limits
 
 - It works only while Home Cams is open (with the Mac awake).

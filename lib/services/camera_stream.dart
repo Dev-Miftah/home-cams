@@ -9,6 +9,7 @@ import '../core/camera_config.dart';
 import '../core/ir_detector.dart';
 import '../core/night_filter.dart';
 import '../core/night_shader.dart';
+import '../core/picture_check.dart';
 import 'ezviz_cloud.dart';
 import 'rtsp_probe.dart';
 
@@ -40,7 +41,7 @@ class CameraStream extends ChangeNotifier {
     this.detectIr = false,
     this.withAudio = false,
     this.onUnreachable,
-    this.onLanEnded,
+    this.onLanDropped,
     EzvizCloud? Function()? cloud,
   }) : _cloud = cloud ?? _noCloud {
     // Created up front: Player.open waits for an attached controller, so the
@@ -59,7 +60,7 @@ class CameraStream extends ChangeNotifier {
   final bool detectIr;
   final bool withAudio;
   final VoidCallback? onUnreachable;
-  final VoidCallback? onLanEnded; // the camera ended a direct (LAN) stream
+  final VoidCallback? onLanDropped; // a playing direct (LAN) stream froze, ended or failed
   final EzvizCloud? Function() _cloud;
 
   static EzvizCloud? _noCloud() => null;
@@ -101,6 +102,13 @@ class CameraStream extends ChangeNotifier {
   bool _started = false;
   bool _disposed = false;
   bool _irBusy = false;
+  bool _healthBusy = false;
+  int _brokenFrames = 0;
+  DateTime? _lastDamage; // the decoder last reported damaged or missing data
+  static final _damage = RegExp(
+    r'Could not find ref|Error while decoding|error while decoding MB|concealing|cu_qp_delta|'
+    r'PPS id out of range|Error parsing NAL|CABAC',
+  );
   int _irTick = 0;
   int _irFastLeft = 0;
   DateTime _liveSince = DateTime.now();
@@ -113,6 +121,7 @@ class CameraStream extends ChangeNotifier {
   DateTime _connectStartedAt = DateTime.now();
   Timer? _watchdog;
   Timer? _irTimer;
+  Timer? _healthTimer;
   Timer? _retryTimer;
   final _subs = <StreamSubscription<dynamic>>[];
 
@@ -151,13 +160,12 @@ class CameraStream extends ChangeNotifier {
       ..add(player.stream.log.listen(_onLog))
       ..add(
         player.stream.completed.listen((done) {
-          if (!done) return;
-          if (_source == StreamSource.lan) onLanEnded?.call();
-          _scheduleReconnect('Stream ended');
+          if (done) _scheduleReconnect('Stream ended');
         }),
       );
     _watchdog = Timer.periodic(const Duration(seconds: 2), (_) => _tick());
     if (detectIr) _irTimer = Timer.periodic(_irTickEvery, (_) => _irTickHandler());
+    _healthTimer = Timer.periodic(const Duration(seconds: 5), (_) => _checkPicture());
     await _open();
   }
 
@@ -211,6 +219,7 @@ class CameraStream extends ChangeNotifier {
     _disposed = true;
     _watchdog?.cancel();
     _irTimer?.cancel();
+    _healthTimer?.cancel();
     _retryTimer?.cancel();
     for (final s in _subs) {
       s.cancel();
@@ -330,11 +339,8 @@ class CameraStream extends ChangeNotifier {
       'cache-pause': 'no',
       'demuxer-max-back-bytes': '0',
       'demuxer-lavf-analyzeduration': '1',
-      // Silent streams ask RTSP cameras for video only: EZVIZ audio packets can trip up
-      // this FFmpeg's RTSP reader ("Error parsing AU headers") until the stream stalls.
       'demuxer-lavf-o':
           'fflags=+nobuffer+discardcorrupt,'
-          '${withAudio ? '' : 'allowed_media_types=video,'}'
           'protocol_whitelist=[${player.platform!.configuration.protocolWhitelist.join(',')}]',
       'network-timeout': '8',
       if (!withAudio) 'aid': 'no',
@@ -360,6 +366,7 @@ class CameraStream extends ChangeNotifier {
   void _onLog(PlayerLog log) {
     // EZVIZ cloud HEVC carries private NAL units the decoder skips, ~20 per second.
     if (log.text.contains('Invalid NAL unit')) return;
+    if (_damage.hasMatch(log.text)) _lastDamage = DateTime.now();
     debugPrint('[${_config.name}${hd ? ' HD' : ''}] mpv ${log.level}: ${log.prefix}: ${log.text.trim()}');
   }
 
@@ -391,15 +398,20 @@ class CameraStream extends ChangeNotifier {
     if (!_config.canPlay(cloudReady: _cloudReady)) return;
     _retryPending = true;
     final generation = _generation;
+    // A direct stream that was playing a moment ago: the address and login are
+    // fine, so reconnect at once without a test login (which costs seconds and
+    // one more session on a camera that is already struggling).
+    final droppedWhileLive = _status == StreamStatus.live && _source == StreamSource.lan;
     _attempt++;
-    var delay = _backoff(_attempt);
+    var delay = droppedWhileLive ? const Duration(milliseconds: 300) : _backoff(_attempt);
     _set(StreamStatus.reconnecting, reason);
+    if (droppedWhileLive) onLanDropped?.call();
 
     if (_source == StreamSource.cloud) {
       // EZVIZ ends relayed streams after a few minutes; the same link usually
       // works again at once. If it keeps failing, ask for a fresh one.
       if (_attempt >= 2) _cloud()?.forget(_config.serial, hd: hd);
-    } else if (_attempt == 1 || _attempt % 4 == 0) {
+    } else if (!droppedWhileLive && (_attempt <= 2 || _attempt % 4 == 0)) {
       // Diagnose early: repeated logins with a wrong code can lock the camera out.
       final result = await RtspProbe.check(_config, hd: hd);
       // A manual retry or config change already reopened the stream.
@@ -466,6 +478,31 @@ class CameraStream extends ChangeNotifier {
       debugPrint('[${_config.name}] IR check failed: $e');
     } finally {
       _irBusy = false;
+    }
+  }
+
+  // Damaged camera data can leave the decoder showing flat grey while time keeps
+  // moving (see PictureCheck). Two grey looks in a row: start the stream afresh.
+  Future<void> _checkPicture() async {
+    if (_disposed || _healthBusy || _status != StreamStatus.live) return;
+    if (DateTime.now().difference(_liveSince) < const Duration(seconds: 3)) return;
+    _healthBusy = true;
+    try {
+      final frame = await player.screenshot(format: null);
+      if (_disposed || _status != StreamStatus.live || frame == null || frame.isEmpty) return;
+      // Only after the decoder reported damage: a plain grey wall is never "broken".
+      final damage = _lastDamage;
+      final damaged = damage != null && DateTime.now().difference(damage) < const Duration(seconds: 30);
+      _brokenFrames = damaged && PictureCheck.isBroken(frame) ? _brokenFrames + 1 : 0;
+      if (_brokenFrames >= 2) {
+        _brokenFrames = 0;
+        debugPrint('[${_config.name}${hd ? ' HD' : ''}] picture turned to grey, reconnecting');
+        _scheduleReconnect('Picture lost');
+      }
+    } catch (e) {
+      debugPrint('[${_config.name}] picture check failed: $e');
+    } finally {
+      _healthBusy = false;
     }
   }
 

@@ -87,7 +87,12 @@ class _FocusViewState extends State<FocusView> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  _framedVideo(shown, grid, hd, hdLive),
+                  // Black bands above and below, whatever the window's shape, so the
+                  // control bar sits on black instead of covering the picture.
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: _band),
+                    child: _framedVideo(shown, grid, hd, hdLive),
+                  ),
                   if (!hdLive && !grid.isLive)
                     StreamOverlay(
                       stream: statusSource,
@@ -144,6 +149,8 @@ class _FocusViewState extends State<FocusView> {
 
   // The capture boundary hugs the picture (no letterbox bars) so snapshots
   // contain exactly the video as shown, night shader included.
+  static const _band = 56.0; // the control bar's height
+
   Widget _framedVideo(CameraStream shown, CameraStream grid, CameraStream? hd, bool hdLive) {
     // While drawing zones, show the stream the detector watches so its live
     // boxes line up with the picture (the HD stream runs on its own timing).

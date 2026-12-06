@@ -29,7 +29,8 @@ Change the order of cameras with **↑ ↓** on each camera card in Settings.
 Click a tile, or press `1`–`9`, to open that camera full size. The small stream keeps playing
 underneath while the **HD** stream connects, then HD fades in, so the picture never goes black.
 
-Move the mouse to show the controls; they hide again after 3 seconds.
+Move the mouse to show the controls; they hide again after 3 seconds. A black band above and
+below the picture keeps the controls from covering it.
 
 | Control | |
 |---|---|
@@ -48,10 +49,13 @@ Home Cams watches every stream and fixes problems by itself:
 
 - **Frozen picture:** if no new frame arrives for 8 seconds (15 seconds on the cloud), the
   stream is reopened.
-- **HD keeps dropping:** with *Use HD in the grid* on, if the camera cuts its HD stream three
-  times within 3 minutes, the tile switches to the camera's smaller stream. HD is tried again
-  after you change the setting or restart the app.
-- **Dropped connection:** it retries after 1, 2, 4, 8, then every 15 seconds.
+- **Grey picture:** if damaged data from the camera leaves the picture flat grey, the stream is
+  started afresh within about 10 seconds.
+- **HD keeps dropping:** with *Use HD in the grid* on, if the HD stream freezes or the camera
+  cuts it twice within 3 minutes, the tile switches to the camera's smaller stream. HD is tried
+  again after you change the setting or restart the app.
+- **Dropped connection:** a direct stream that was playing reconnects within a second. If that
+  fails, it retries after 1, 2, 4, 8, then every 15 seconds.
 - **Wrong password or wrong stream path:** it stops and tells you, because cameras lock you out
   after repeated failed logins. Fix it in Settings, then click **Try again**.
 - **RTSP switched off:** it says so, with a link to the setup guide.
