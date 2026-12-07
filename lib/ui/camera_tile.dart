@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
 import '../services/camera_stream.dart';
+import '../services/snapshot_service.dart';
 import '../state/app_controller.dart';
 import 'theme.dart';
 import 'widgets/motion_badge.dart';
@@ -28,6 +30,28 @@ class CameraTile extends StatefulWidget {
 
 class _CameraTileState extends State<CameraTile> {
   bool _hover = false;
+  final _captureKey = GlobalKey();
+
+  Future<void> _snapshot(CameraStream stream) async {
+    final boundary = _captureKey.currentContext?.findRenderObject();
+    if (boundary is! RenderRepaintBoundary || !stream.isLive) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final path = await SnapshotService.save(
+        boundary: boundary,
+        cameraName: stream.config.name,
+        videoWidth: stream.player.state.width,
+      );
+      messenger.showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 2),
+          content: Text(path == null ? 'Could not save snapshot' : 'Snapshot saved to ${SnapshotService.folderLabel}'),
+        ),
+      );
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('Could not save snapshot: $e')));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -54,11 +78,15 @@ class _CameraTileState extends State<CameraTile> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  CameraVideo(stream: stream),
+                  RepaintBoundary(
+                    key: _captureKey,
+                    child: CameraVideo(stream: stream),
+                  ),
                   StreamOverlay(
                     stream: stream,
                     onRetry: () => widget.app.retry(widget.cameraId),
                     onSettings: widget.onSettings,
+                    onStart: () => widget.app.setStopped(widget.cameraId, false),
                   ),
                   _TopBar(
                     index: widget.index,
@@ -66,20 +94,27 @@ class _CameraTileState extends State<CameraTile> {
                     playable: playable,
                     badge: MotionBadge(event: widget.app.eventFor(widget.cameraId)),
                     onNight: () => widget.app.cycleNightMode(widget.cameraId),
+                    sd: widget.app.hdPaused(widget.cameraId) && cfg.hdInGrid,
                   ),
-                  if (playable)
-                    Positioned(
-                      right: 10,
-                      bottom: 10,
+                  Positioned(
+                    right: 10,
+                    bottom: 10,
+                    child: IgnorePointer(
+                      ignoring: !_hover,
                       child: AnimatedOpacity(
                         opacity: _hover ? 1 : 0,
                         duration: const Duration(milliseconds: 160),
                         child: _HoverActions(
-                          onRetry: () => widget.app.retry(widget.cameraId),
-                          onExpand: () => widget.app.openFocus(widget.cameraId),
+                          stopped: cfg.stopped,
+                          onSnapshot: stream.isLive ? () => _snapshot(stream) : null,
+                          onStopStart: () => widget.app.setStopped(widget.cameraId, !cfg.stopped),
+                          onSettings: widget.onSettings,
+                          onRetry: playable ? () => widget.app.retry(widget.cameraId) : null,
+                          onExpand: playable ? () => widget.app.openFocus(widget.cameraId) : null,
                         ),
                       ),
                     ),
+                  ),
                 ],
               ),
             ),
@@ -118,12 +153,14 @@ class _TopBar extends StatelessWidget {
     required this.playable,
     required this.badge,
     required this.onNight,
+    required this.sd,
   });
   final int index;
   final CameraStream stream;
   final bool playable;
   final Widget badge;
   final VoidCallback onNight;
+  final bool sd; // HD in the grid is paused for this camera
 
   @override
   Widget build(BuildContext context) {
@@ -163,6 +200,14 @@ class _TopBar extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             StatusPill(stream: stream),
+            if (sd)
+              const Padding(
+                padding: EdgeInsets.only(left: 6),
+                child: Tooltip(
+                  message: 'HD kept dropping, so this tile shows the smaller stream for now (see the camera settings)',
+                  child: _SdChip(),
+                ),
+              ),
             badge,
             const Spacer(),
             if (playable) NightChip(stream: stream, onTap: onNight),
@@ -173,32 +218,58 @@ class _TopBar extends StatelessWidget {
   }
 }
 
+class _SdChip extends StatelessWidget {
+  const _SdChip();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+    decoration: BoxDecoration(
+      color: Colors.black.withValues(alpha: 0.55),
+      borderRadius: BorderRadius.circular(5),
+      border: Border.all(color: AppColors.warn.withValues(alpha: 0.7)),
+    ),
+    child: const Text(
+      'SD',
+      style: TextStyle(color: AppColors.warn, fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 0.5),
+    ),
+  );
+}
+
 class _HoverActions extends StatelessWidget {
-  const _HoverActions({required this.onRetry, required this.onExpand});
-  final VoidCallback onRetry;
-  final VoidCallback onExpand;
+  const _HoverActions({
+    required this.stopped,
+    required this.onSnapshot,
+    required this.onStopStart,
+    required this.onSettings,
+    required this.onRetry,
+    required this.onExpand,
+  });
+  final bool stopped;
+  final VoidCallback? onSnapshot;
+  final VoidCallback onStopStart;
+  final VoidCallback onSettings;
+  final VoidCallback? onRetry;
+  final VoidCallback? onExpand;
 
   @override
   Widget build(BuildContext context) {
+    Widget button(String tip, IconData icon, VoidCallback? onTap) =>
+        IconButton(tooltip: tip, iconSize: 18, color: AppColors.text, onPressed: onTap, icon: Icon(icon));
     return Container(
       decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(10)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          IconButton(
-            tooltip: 'Reconnect (R)',
-            iconSize: 18,
-            color: AppColors.text,
-            onPressed: onRetry,
-            icon: const Icon(Icons.refresh_rounded),
+          if (onSnapshot != null) button('Save a snapshot', Icons.photo_camera_outlined, onSnapshot),
+          button(
+            stopped ? 'Start camera' : 'Stop camera',
+            stopped ? Icons.play_arrow_rounded : Icons.pause_rounded,
+            onStopStart,
           ),
-          IconButton(
-            tooltip: 'Open full view',
-            iconSize: 18,
-            color: AppColors.text,
-            onPressed: onExpand,
-            icon: const Icon(Icons.open_in_full_rounded),
-          ),
+          button('Camera settings', Icons.tune_rounded, onSettings),
+          if (onRetry != null) button('Reconnect (R)', Icons.refresh_rounded, onRetry),
+          if (onExpand != null) button('Open full view', Icons.open_in_full_rounded, onExpand),
         ],
       ),
     );

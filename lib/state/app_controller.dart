@@ -7,9 +7,11 @@ import 'package:window_manager/window_manager.dart';
 import '../core/camera_config.dart';
 import '../core/ir_detector.dart';
 import '../core/motion.dart';
+import '../services/camera_audio.dart';
 import '../services/camera_finder.dart';
 import '../services/camera_stream.dart';
 import '../services/ezviz_cloud.dart';
+import '../services/sound_service.dart';
 import '../services/motion_service.dart';
 import '../services/motion_store.dart';
 import '../services/settings_store.dart';
@@ -50,6 +52,68 @@ class AppController extends ChangeNotifier {
     onFrame: _onMotionFrame,
     store: _motionStore,
   );
+
+  late final SoundService _sound = SoundService(
+    cameras: () => _cameras,
+    gridStream: (id) => _grid[id],
+    onSound: _onSound,
+    onChanged: () => _disposed ? null : notifyListeners(),
+  );
+  bool soundListening(String id) => _sound.listening(id);
+
+  Future<void> _onSound(String id, double peakDb) async {
+    if (_disposed || !_cameras.any((c) => c.id == id)) return;
+    final cfg = camera(id);
+    final now = DateTime.now();
+    final path = cfg.sound.savePictures && _prefs.motionSavePictures ? await _motion.savePicture(id, 'Sound') : null;
+    if (_disposed) return;
+    debugPrint('[${cfg.name}] sound detected (${peakDb.toStringAsFixed(0)} dBFS)');
+    _onMotion(MotionEvent(cameraId: id, label: 'Sound', time: now, path: path));
+  }
+
+  // ── Sound in full view (muted every time a camera opens) ──
+
+  CameraAudio? _speaker;
+  bool _soundOn = false;
+  bool get soundOn => _soundOn;
+
+  Future<void> toggleSound() => setSound(!_soundOn);
+
+  Future<void> setSound(bool on) async {
+    final id = _focusedId;
+    if (id == null) return;
+    _soundOn = on && canPlay(camera(id));
+    final old = _speaker;
+    _speaker = null;
+    await old?.dispose();
+    await _focusStream?.setMuted(true);
+    if (_soundOn) {
+      final cfg = camera(id);
+      final grid = _grid[id];
+      if (grid?.source == StreamSource.cloud && _focusStream != null) {
+        // The cloud's HLS audio plays fine in the video player itself.
+        await _focusStream!.setLevel(cfg.volume);
+        await _focusStream!.setMuted(false);
+      } else {
+        _speaker = CameraAudio(
+          name: cfg.name,
+          url: cfg.streamUrl(hd: false),
+          output: AudioOutput.speaker,
+          initialVolume: cfg.volume,
+        );
+        unawaited(_speaker!.start());
+      }
+    }
+    notifyListeners();
+  }
+
+  // While dragging the slider: change what you hear. On release: remember it.
+  Future<void> previewVolume(int volume) async {
+    await _speaker?.setVolume(volume);
+    await _focusStream?.setLevel(volume);
+  }
+
+  Future<void> saveVolume(String id, int volume) => updateCamera(camera(id).copyWith(volume: volume.clamp(0, 100)));
   MotionStore get motionStore => _motion.store;
   final _events = <String, ValueNotifier<MotionEvent?>>{};
   // Bumps on every saved motion picture so the events screen can refresh.
@@ -84,13 +148,29 @@ class AppController extends ChangeNotifier {
   DateTime? _lastAutoLocate;
   final _refusedLogins = <String, DateTime>{}; // see CameraFinder.loginKey
 
-  // Cameras whose HD stream kept getting cut by the camera (weak Wi-Fi, too many HD
-  // viewers): their grid falls back to the small stream until the setting changes or
-  // the app restarts. The saved setting is left alone.
-  final _hdPaused = <String>{};
+  // Cameras whose HD stream kept dropping (weak Wi-Fi, too many HD viewers): their
+  // grid shows the small stream for a day, or until the setting changes. The saved
+  // setting is left alone; the pause is remembered across restarts.
+  static const hdPauseFor = Duration(hours: 24);
   final _hdEnds = <String, List<DateTime>>{};
-  bool hdPaused(String id) => _hdPaused.contains(id);
-  bool gridHd(CameraConfig c) => c.hdInGrid && !_hdPaused.contains(c.id);
+  DateTime? hdPausedUntil(String id) {
+    final ms = _prefs.hdPausedUntil[id];
+    if (ms == null) return null;
+    final until = DateTime.fromMillisecondsSinceEpoch(ms);
+    return until.isAfter(DateTime.now()) ? until : null;
+  }
+
+  bool hdPaused(String id) => hdPausedUntil(id) != null;
+  bool gridHd(CameraConfig c) => c.hdInGrid && !hdPaused(c.id);
+
+  Future<void> _setHdPause(String id, DateTime? until) async {
+    final map = Map<String, int>.from(_prefs.hdPausedUntil)
+      ..removeWhere((_, ms) => ms < DateTime.now().millisecondsSinceEpoch);
+    until == null ? map.remove(id) : map[id] = until.millisecondsSinceEpoch;
+    _prefs = _prefs.copyWith(hdPausedUntil: map);
+    await _store.savePrefs(_prefs);
+  }
+
   bool _disposed = false;
   final _badgeTimers = <Timer>{};
 
@@ -107,6 +187,7 @@ class AppController extends ChangeNotifier {
     _motion
       ..start()
       ..sync(_cameras);
+    _sound.start();
     await _applyPrefs();
     notifyListeners();
     if (_cameras.any((c) => c.locatable && c.host.isEmpty)) unawaited(_autoLocate());
@@ -139,8 +220,8 @@ class AppController extends ChangeNotifier {
       ..removeWhere((t) => now.difference(t) > const Duration(minutes: 3));
     if (ends.length < 2) return;
     debugPrint('[${cam.name}] HD stream keeps getting cut; the grid shows the small stream');
-    _hdPaused.add(id);
     _hdEnds.remove(id);
+    unawaited(_setHdPause(id, now.add(hdPauseFor)));
     final old = _grid[id];
     if (old != null) _retire(old);
     _startGrid(cam);
@@ -164,6 +245,7 @@ class AppController extends ChangeNotifier {
 
   void openFocus(String id) {
     if (_focusedId == id) return;
+    unawaited(setSound(false));
     _disposeFocusStream();
     _focusedId = id;
     final c = camera(id);
@@ -178,9 +260,20 @@ class AppController extends ChangeNotifier {
 
   void closeFocus() {
     if (_focusedId == null) return;
+    unawaited(setSound(false));
     _disposeFocusStream();
     _focusedId = null;
     _editingZones = false;
+    _cameraPanel = false;
+    notifyListeners();
+  }
+
+  // The settings panel beside the picture in full view; it follows ← / → to the next camera.
+  bool _cameraPanel = false;
+  bool get cameraPanel => _cameraPanel;
+  void toggleCameraPanel() {
+    if (_focusedId == null) return;
+    _cameraPanel = !_cameraPanel;
     notifyListeners();
   }
 
@@ -218,8 +311,13 @@ class AppController extends ChangeNotifier {
   // Widgets fading out still hold the stream for a moment; release it after
   // the transition so they never touch a disposed player.
   void _retire(CameraStream stream) {
-    Timer(const Duration(milliseconds: 600), stream.dispose);
+    _retiring.add(stream);
+    Timer(const Duration(milliseconds: 600), () {
+      if (_retiring.remove(stream)) stream.dispose();
+    });
   }
+
+  final _retiring = <CameraStream>{};
 
   void toggleStats() {
     _showStats = !_showStats;
@@ -255,6 +353,12 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  // Stopping closes every connection to the camera (video, motion, sound) until started again.
+  Future<void> setStopped(String id, bool stopped) async {
+    if (stopped && _focusedId == id) await setSound(false);
+    await updateCamera(camera(id).copyWith(stopped: stopped));
+  }
+
   Future<void> updateMotion(String id, MotionSettings motion) => updateCamera(camera(id).copyWith(motion: motion));
 
   Future<int> cleanupMotionPictures() => _motion.cleanup();
@@ -267,6 +371,7 @@ class AppController extends ChangeNotifier {
     _startGrid(c);
     _syncDetectStreams();
     _motion.sync(_cameras);
+    _sound.sync();
     notifyListeners();
     if (c.locatable && c.host.isEmpty) unawaited(findCameras());
   }
@@ -283,12 +388,16 @@ class AppController extends ChangeNotifier {
     final hd = _detectHd.remove(id);
     if (hd != null) _retire(hd);
     _motion.sync(_cameras);
+    _sound.sync();
     notifyListeners();
   }
 
-  Future<void> moveCamera(String id, int delta) async {
+  Future<void> moveCamera(String id, int delta) => moveCameraTo(id, _cameras.indexWhere((c) => c.id == id) + delta);
+
+  // Dragging a tile onto another tile's place.
+  Future<void> moveCameraTo(String id, int target) async {
     final i = _cameras.indexWhere((c) => c.id == id);
-    final j = (i + delta).clamp(0, _cameras.length - 1);
+    final j = target.clamp(0, _cameras.length - 1);
     if (i < 0 || i == j) return;
     final list = [..._cameras];
     list.insert(j, list.removeAt(i));
@@ -316,7 +425,7 @@ class AppController extends ChangeNotifier {
 
     final grid = _grid[next.id]!;
     if (prev.hdInGrid != next.hdInGrid) {
-      _hdPaused.remove(next.id);
+      if (hdPaused(next.id)) await _setHdPause(next.id, null);
       _hdEnds.remove(next.id);
       _retire(grid);
       _startGrid(next);
@@ -327,6 +436,7 @@ class AppController extends ChangeNotifier {
     await _detectHd[next.id]?.updateConfig(next);
     _syncDetectStreams();
     _motion.sync(_cameras);
+    _sound.sync();
 
     if (_focusedId == next.id) {
       if (prev.hdInGrid != next.hdInGrid || (!canPlay(prev) && canPlay(next))) {
@@ -447,9 +557,28 @@ class AppController extends ChangeNotifier {
     await windowManager.setAlwaysOnTop(_prefs.alwaysOnTop);
   }
 
+  // Called before the app quits. Flutter doesn't dispose anything on exit, and a
+  // player still running when the Dart VM shuts down crashes mpv (its core
+  // thread calls back into an isolate that no longer exists).
+  Future<void> shutdown() async {
+    if (_disposed) return;
+    _disposed = true;
+    _motion.dispose();
+    final streams = {..._grid.values, ..._detectHd.values, ?_focusStream, ..._retiring};
+    _retiring.clear();
+    final closing = <Future<void>>[_sound.dispose(), ?_speaker?.dispose()];
+    for (final s in streams) {
+      s.dispose();
+      closing.add(s.closed);
+    }
+    await Future.wait(closing).timeout(const Duration(seconds: 3), onTimeout: () => const []);
+  }
+
   @override
   void dispose() {
     _disposed = true;
+    unawaited(_sound.dispose());
+    unawaited(_speaker?.dispose());
     for (final t in _badgeTimers) {
       t.cancel();
     }

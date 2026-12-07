@@ -9,7 +9,8 @@ isolate, with Apple Vision for person checks.
 
 ```
 lib/
-  main.dart                   init MediaKit + window_manager, load AppController, runApp
+  main.dart                   init MediaKit + window_manager, load AppController, runApp; quitting
+                              (⌘Q or the close button) waits for AppController.shutdown()
   app.dart                    MaterialApp + native macOS menu bar (PlatformMenuBar)
   core/                       pure logic, no Flutter widgets
     camera_brand.dart         CameraBrand presets: default user, RTSP paths, labels, guide link,
@@ -24,11 +25,23 @@ lib/
                               variance background, blobs (4-connected, pieces joined),
                               gust/flash rejection, area streak, crossing tracker; preview blobs
     event_picture.dart        JPEG for motion events: Dart port of the night shader + orange box
+    picture_check.dart        spots the decoder's flat-grey stand-in for damaged video
+    sound.dart                SoundSettings (on/off, sensitivity, save pictures)
+    sound_detector.dart       loudness per block + SoundDetector (learned background, margin, cooldown)
   services/
     camera_stream.dart        one Player + VideoController per stream: mpv properties, LAN/cloud
                               source choice, watchdog, backoff reconnect, early login diagnosis,
-                              night shader, IR sampling
+                              night shader, IR sampling, sound tap (cloud audio as PCM), volume
     rtsp_probe.dart           raw-socket RTSP DESCRIBE with Digest/Basic auth → ProbeStatus
+    camera_audio.dart         audio-only mpv player per camera: to the speakers, or as 8 kHz PCM
+                              through a named pipe for loudness (EZVIZ audio timestamps don't match
+                              the video, so the video player never starts the sound)
+    pcm_pipe.dart             named pipe (mkfifo) that mpv's ao=pcm writes 8 kHz PCM into; reads
+                              it in 100 ms blocks of loudness, so nothing is written to disk
+    sound_service.dart        a SoundDetector per camera with sound detection on: over LAN a
+                              CameraAudio listener (only while the grid stream plays), through
+                              the cloud the grid stream's own sound (CameraStream.setSoundTap)
+    ezviz_discovery.dart      Hikvision/EZVIZ SADP probe (UDP 37020): serial numbers without a login
     camera_finder.dart        /24 scan (ports 554, 9010); finds EZVIZ cameras by their unique code
     onvif.dart                WS-Discovery + GetCapabilities/GetProfiles/GetStreamUri with
                               WS-Security UsernameToken digest
@@ -45,8 +58,9 @@ lib/
                               opening guide links via `home_cams/system`
     snapshot_service.dart     captures the on-screen video (RepaintBoundary at native width) → JPEG
   state/
-    app_controller.dart       ChangeNotifier: cameras (add/remove/reorder/update), grid streams,
-                              focus HD stream, HD detection streams, prefs, camera search
+    app_controller.dart       ChangeNotifier: cameras (add/remove/reorder/update, stop/start),
+                              grid streams, focus HD stream, HD detection streams, HD fallback,
+                              full-view sound, sound detection, prefs, camera search, shutdown
   ui/
     theme.dart                dark theme + AppColors
     home_screen.dart          toolbar, N-camera 16:9 grid (gridLayout), welcome screen,
@@ -58,8 +72,10 @@ lib/
                               zone overlay + edit bar
     zone_layer.dart           draws/edits zones over the picture (outside the snapshot boundary)
     events_screen.dart        motion pictures by day, camera filter, viewer, delete
-    settings_screen.dart      cameras card (find/add), per-camera cards (brand chip, ↑ ↓, remove),
-                              EZVIZ cloud card, app card (storage), guides, shortcuts
+    settings_screen.dart      cameras card (find/add), EZVIZ cloud card, app card (storage), guides,
+                              shortcuts
+    camera_settings.dart      one camera's settings card (brand, stop/start, login, night, HD,
+                              motion, sound), shared by Settings and the full-view panel
     widgets/                  StatusPill, NightChip, StreamOverlay, MotionBadge
 macos/Runner/
   MainFlutterWindow.swift     window frame autosave; PersonDetector (Vision) and SystemActions
@@ -138,6 +154,30 @@ tools/fake-camera/            fake RTSP/ONVIF camera, stream maker, test and scr
 - The Vision check (`VNDetectHumanRectanglesRequest`, upper body) runs on a crop around the
   motion (at least 22% of the frame).
 - While editing zones, full view shows the detector's own stream so the red preview boxes line up.
+
+### Sound
+
+- EZVIZ RTSP audio carries timestamps about 30 hours away from the video, so a player that syncs
+  the two never starts the sound. Over LAN, full-view sound and sound detection use a separate
+  audio-only mpv player (`vid=no`, `allowed_media_types=audio`, `initial-audio-sync=no`).
+- EZVIZ cloud HLS has matching timestamps, so the tile's own player decodes the sound (no second
+  cloud stream). Turning detection on or off restarts that stream once to change its audio output.
+- Detection takes mpv's audio as `ao=pcm` (s16, mono, 8 kHz) through a named pipe: loudness only,
+  nothing on disk. A path that isn't a pipe is refused, since `ao=pcm` would fill the disk.
+- SoundDetector: RMS dBFS per 100 ms block. The background follows quiet blocks (down at 0.1, up at
+  0.02 per block) and never goes below −60 dBFS, so gaps in the audio can't make normal noise look
+  loud. A trigger needs +24/+18/+12 dB (Low/Medium/High) for 2 blocks, then a 10 s cooldown; a
+  noise that stays loud for 9 s becomes the new background.
+- The cloud's HLS servers close the connection between chunks every minute or two; mpv reports an
+  error and carries on. A cloud stream that is live is only restarted if its picture stops
+  within 2.5 s of such an error.
+
+### Quitting
+
+- Flutter doesn't dispose anything on exit, and an mpv player still running when the Dart VM shuts
+  down crashes (its core thread calls a `NativeCallable` whose isolate is gone). Quitting goes
+  through `AppLifecycleListener.onExitRequested`, which disposes every player first; the window's
+  close button is routed to the same path with `setPreventClose`.
 
 ### macOS
 

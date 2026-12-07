@@ -13,7 +13,7 @@ class SavedEvent {
   });
   final File file;
   final String camera;
-  final String label; // Person | Motion
+  final String label; // Person | Motion | Sound
   final DateTime time;
   final int bytes;
 }

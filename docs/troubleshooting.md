@@ -129,6 +129,31 @@ See [ONVIF discovery](cameras/onvif.md) for login errors when adding.
 
 More in [motion detection](features/motion-detection.md).
 
+## Sound
+
+**No sound in full view:**
+
+- Full view always opens muted: press `M` or click the speaker button, and check the volume
+  slider next to it.
+- The camera's microphone may be switched off in its own app, or the camera may not have one.
+- Over your network the sound uses a small separate connection to the camera. If the video plays
+  but the sound never starts, reopen full view.
+
+**Too many SOUND detections:**
+
+- Lower the **sensitivity**. *High* also catches people talking, and on a busy road every car
+  that passes. *Medium* or *Low* suits a camera near a road.
+- Switch off *Save a picture when sound is detected* if you only want the badge.
+
+**Never detects anything:** check that *Sound detection* is on for that camera and that Settings
+says *Listening now*. Detection only listens while the camera plays.
+
+**The cloud picture restarts when I switch sound detection on or off:** that's expected, once.
+Through EZVIZ cloud the sound is measured from the tile's own stream, which has to restart to
+start or stop the sound.
+
+More in [sound](features/sound.md).
+
 ## Installing and opening
 
 **"Apple could not verify Home Cams…"** or **"Home Cams can't be opened"**: the app isn't signed

@@ -53,8 +53,9 @@ python3 tools/fake-camera/run_integration.py /tmp/hc_streams
 ```
 
 This covers login checks, playback, night detection and the filter, HD, recovery from a frozen
-picture and a dropped connection, LAN ⇄ cloud switching, motion zones, the first-run flow and ONVIF
-discovery. Run one test with `--name "motion zone"`.
+picture and a dropped connection, the HD fallback, LAN ⇄ cloud switching, motion zones, sound
+detection (the `sound` stream has an audio track with a beep), stopping and starting a camera, the
+full-view settings panel and sound, the first-run flow and ONVIF discovery. Run one test with `--name "motion zone"`.
 
 While the tests run, the app is built under the bundle id `io.github.devmiftah.homecams.tests`,
 so your everyday Home Cams keeps its settings. The id is restored when the script ends. The test

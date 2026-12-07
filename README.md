@@ -39,8 +39,13 @@ people from swaying leaves, and EZVIZ cloud playback for cameras at another plac
 - **Motion zones.** Draw **Area** boxes (any movement inside) and **Crossing** strips (something
   travelling across, like people on a path). Swaying leaves and flickering light are ignored.
   The Mac's built-in person detector can label people, and you can save pictures only when a person is seen.
+- **Sound.** Listen to a camera in full view with a volume control, and get a **SOUND** badge
+  (and a picture) when something is clearly louder than the camera's usual background. Only
+  loudness is measured; nothing is recorded.
 - **Events and snapshots.** Each detection saves a picture with a box around what moved. Browse
   them by day with `E`. Press `S` for a full-resolution snapshot of what you see.
+- **Quick controls.** Each camera's settings in a panel beside the picture, stop and start any
+  camera, and drag tiles to reorder them.
 - **Recovers by itself.** Frozen video, dropped Wi-Fi or a camera that got a new address from
   the router: Home Cams reconnects without you doing anything.
 - **EZVIZ cloud fallback.** An EZVIZ camera that isn't on your Wi-Fi plays through EZVIZ's cloud
@@ -127,12 +132,11 @@ The [getting started guide](docs/getting-started.md) walks through it with pictu
 |---|---|
 | **Start here** | [Getting started](docs/getting-started.md) · [Troubleshooting](docs/troubleshooting.md) |
 | **Camera guides** | [EZVIZ](docs/cameras/ezviz.md) · [Hikvision](docs/cameras/hikvision.md) · [Dahua / Imou / Amcrest](docs/cameras/dahua-imou-amcrest.md) · [Reolink](docs/cameras/reolink.md) · [Tapo](docs/cameras/tapo.md) · [Any RTSP camera](docs/cameras/generic-rtsp.md) · [ONVIF discovery](docs/cameras/onvif.md) |
-| **Features** | [Live view](docs/features/live-view.md) · [Night filter](docs/features/night-filter.md) · [Motion detection](docs/features/motion-detection.md) · [Events and snapshots](docs/features/events-and-snapshots.md) · [EZVIZ cloud fallback](docs/features/cloud-fallback.md) · [Cameras at another place](docs/features/remote-access.md) · [Keyboard shortcuts](docs/features/keyboard-shortcuts.md) |
+| **Features** | [Live view](docs/features/live-view.md) · [Night filter](docs/features/night-filter.md) · [Motion detection](docs/features/motion-detection.md) · [Sound](docs/features/sound.md) · [Events and snapshots](docs/features/events-and-snapshots.md) · [EZVIZ cloud fallback](docs/features/cloud-fallback.md) · [Cameras at another place](docs/features/remote-access.md) · [Keyboard shortcuts](docs/features/keyboard-shortcuts.md) |
 | **About** | [Privacy and security](docs/privacy-and-security.md) · [Architecture](docs/architecture.md) · [Development](docs/development.md) · [Credits](docs/CREDITS.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) |
 
 ## Roadmap
 
-- "Sound detected" badge on the camera tile
 - Camera passwords in the macOS Keychain
 - Notifications for motion events
 - Recording clips around a motion event

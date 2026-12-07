@@ -24,6 +24,7 @@ tools/fake-camera/make_streams.sh /tmp/hc_streams [picture.jpg]
 | `main`, `sub` | Colour test pattern, HD and small |
 | `night_main`, `night_sub` | Grainy black & white "night vision" scene |
 | `motion` | A bright block crossing a dark, grainy street |
+| `sound` (+ `sound.aac`) | The small test pattern with an AAC audio track: quiet hiss and a loud beep 4 s into each 8 s loop |
 | `view_main`, `view_sub` | Only with a picture: the picture as a slowly zooming camera view. Use a photo you own or one with a free licence. |
 
 ## Run the camera
@@ -34,6 +35,8 @@ python3 tools/fake-camera/fake_camera.py /tmp/hc_streams [--port 18555] [--onvif
 
 - Each `<name>.h264` is served at `rtsp://127.0.0.1:PORT/<name>`.
 - The EZVIZ paths `/h264/ch1/main/av_stream` and `/h264/ch1/sub/av_stream` map to `main` and `sub`.
+- A `<name>.aac` (ADTS) next to `<name>.h264` adds an audio track to that stream, sent like cameras
+  do (RTP mpeg4-generic, AAC-hbr). Clients can set up the tracks separately, audio-only included.
 - `--onvif` also answers WS-Discovery on UDP 3702 and ONVIF Device/Media requests on HTTP port
   18580 (`--onvif-port`), with WS-Security login.
 - Send `SIGUSR1` to freeze or unfreeze the picture while the connection stays open:

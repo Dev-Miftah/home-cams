@@ -7,11 +7,18 @@ import '../theme.dart';
 // Shown over the video whenever it isn't live: spinner while connecting,
 // a clear reason plus actions when something is wrong.
 class StreamOverlay extends StatelessWidget {
-  const StreamOverlay({super.key, required this.stream, required this.onRetry, required this.onSettings});
+  const StreamOverlay({
+    super.key,
+    required this.stream,
+    required this.onRetry,
+    required this.onSettings,
+    required this.onStart,
+  });
 
   final CameraStream stream;
   final VoidCallback onRetry;
   final VoidCallback onSettings;
+  final VoidCallback onStart; // for a camera the user stopped
 
   @override
   Widget build(BuildContext context) {
@@ -19,6 +26,18 @@ class StreamOverlay extends StatelessWidget {
     if (status == StreamStatus.live) return const SizedBox.shrink();
 
     final Widget content = switch (status) {
+      StreamStatus.idle when stream.config.stopped => _Message(
+        icon: Icons.pause_circle_outline_rounded,
+        title: '${stream.config.name} is stopped',
+        subtitle: 'No video, motion or sound detection, and no network use until you start it.',
+        actions: [
+          FilledButton.icon(
+            onPressed: onStart,
+            icon: const Icon(Icons.play_arrow_rounded, size: 18),
+            label: const Text('Start'),
+          ),
+        ],
+      ),
       StreamStatus.idle => _Message(
         icon: Icons.videocam_outlined,
         title: '${stream.config.name} isn\'t set up yet',

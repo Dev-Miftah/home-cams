@@ -56,12 +56,14 @@ class _HomeScreenState extends State<HomeScreen> with WindowListener {
   void initState() {
     super.initState();
     windowManager.addListener(this);
+    HardwareKeyboard.instance.addHandler(_onHardwareKey);
     windowManager.isFullScreen().then((v) => mounted ? setState(() => _fullScreen = v) : null);
   }
 
   @override
   void dispose() {
     windowManager.removeListener(this);
+    HardwareKeyboard.instance.removeHandler(_onHardwareKey);
     _focusNode.dispose();
     super.dispose();
   }
@@ -110,10 +112,23 @@ class _HomeScreenState extends State<HomeScreen> with WindowListener {
 
   // ── Keyboard ──
 
-  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+  // Shortcuts are read at app level, not through the focus tree: when a clicked
+  // button disappears (Start on a stopped camera, Try again) focus falls back to
+  // the window and a Focus-based handler would stop hearing keys. They're ignored
+  // while another screen or dialog is on top.
+  bool _onHardwareKey(KeyEvent event) {
+    if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return false;
+    return _onKey(event) == KeyEventResult.handled;
+  }
+
+  KeyEventResult _onKey(KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     final keys = HardwareKeyboard.instance;
     if (keys.isMetaPressed || keys.isControlPressed || keys.isAltPressed) return KeyEventResult.ignored;
+
+    // Typing in a text field (camera name, password in the settings panel) isn't a shortcut.
+    final typing = FocusManager.instance.primaryFocus?.context?.findAncestorStateOfType<EditableTextState>();
+    if (typing != null) return KeyEventResult.ignored;
 
     final key = event.logicalKey;
     final focused = app.focusedId;
@@ -131,13 +146,15 @@ class _HomeScreenState extends State<HomeScreen> with WindowListener {
     final digit = digits.indexOf(key);
     if (digit >= 0 && digit < app.cameras.length) {
       final cam = app.cameras[digit];
-      if (app.canPlay(cam)) app.openFocus(cam.id);
+      if (app.canPlay(cam) || cam.stopped) app.openFocus(cam.id);
       return KeyEventResult.handled;
     }
 
     switch (key) {
       case LogicalKeyboardKey.escape:
-        if (app.editingZones) {
+        if (app.cameraPanel) {
+          app.toggleCameraPanel();
+        } else if (app.editingZones) {
           app.toggleZoneEditing();
         } else if (focused != null) {
           app.closeFocus();
@@ -156,15 +173,16 @@ class _HomeScreenState extends State<HomeScreen> with WindowListener {
         app.toggleAlwaysOnTop();
       case LogicalKeyboardKey.keyS when focused != null:
         _snapshot();
-      case LogicalKeyboardKey.keyM when app.focusStream != null:
-        final s = app.focusStream!;
-        s.setMuted(!s.muted);
+      case LogicalKeyboardKey.keyM when focused != null:
+        app.toggleSound();
       case LogicalKeyboardKey.keyI when focused != null:
         app.toggleStats();
       case LogicalKeyboardKey.keyZ when focused != null:
         app.toggleZoneEditing();
       case LogicalKeyboardKey.keyE:
         _openEvents();
+      case LogicalKeyboardKey.keyP when focused != null:
+        app.setStopped(focused, !app.camera(focused).stopped);
       case LogicalKeyboardKey.arrowLeft when focused != null:
         app.focusStep(-1);
       case LogicalKeyboardKey.arrowRight when focused != null:
@@ -180,7 +198,6 @@ class _HomeScreenState extends State<HomeScreen> with WindowListener {
     return Focus(
       focusNode: _focusNode,
       autofocus: true,
-      onKeyEvent: _onKey,
       child: Scaffold(
         body: ListenableBuilder(
           listenable: app,
@@ -334,15 +351,18 @@ class _Grid extends StatelessWidget {
               children: [
                 for (var i = start; i < end; i++) ...[
                   if (i > start) const SizedBox(width: _gap),
-                  SizedBox(
-                    width: tile.width,
-                    height: tile.height,
+                  _DraggableTile(
+                    key: ValueKey('drag-${cams[i].id}'),
+                    app: app,
+                    cameraId: cams[i].id,
+                    index: i,
+                    size: tile,
                     child: CameraTile(
                       key: ValueKey(cams[i].id),
                       app: app,
                       cameraId: cams[i].id,
                       index: i + 1,
-                      onSettings: onSettings,
+                      onSettings: () => HomeScreen.openSettings(context, app, focusCameraId: cams[i].id),
                     ),
                   ),
                 ],
@@ -362,6 +382,68 @@ class _Grid extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+// Drag a tile onto another tile's place to change the order; a plain click still opens it.
+class _DraggableTile extends StatelessWidget {
+  const _DraggableTile({
+    super.key,
+    required this.app,
+    required this.cameraId,
+    required this.index,
+    required this.size,
+    required this.child,
+  });
+  final AppController app;
+  final String cameraId;
+  final int index;
+  final Size size;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = app.camera(cameraId).name;
+    return DragTarget<String>(
+      onWillAcceptWithDetails: (d) => d.data != cameraId,
+      onAcceptWithDetails: (d) => app.moveCameraTo(d.data, index),
+      builder: (context, candidates, _) => SizedBox(
+        width: size.width,
+        height: size.height,
+        child: Draggable<String>(
+          data: cameraId,
+          feedback: Material(
+            color: Colors.transparent,
+            child: Container(
+              width: size.width * 0.4,
+              height: size.height * 0.4,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: AppColors.surfaceHigh.withValues(alpha: 0.92),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.accent),
+                boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 18)],
+              ),
+              child: Text(
+                name,
+                style: const TextStyle(color: AppColors.text, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ),
+          childWhenDragging: Opacity(opacity: 0.3, child: child),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 120),
+            foregroundDecoration: candidates.isEmpty
+                ? null
+                : BoxDecoration(
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: AppColors.accent, width: 3),
+                  ),
+            child: child,
+          ),
+        ),
+      ),
     );
   }
 }

@@ -238,7 +238,7 @@ class _Thumb extends StatelessWidget {
                     ),
                     child: Row(
                       children: [
-                        _LabelChip(person: event.label == 'Person'),
+                        _LabelChip(label: event.label),
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
@@ -261,19 +261,21 @@ class _Thumb extends StatelessWidget {
 }
 
 class _LabelChip extends StatelessWidget {
-  const _LabelChip({required this.person});
-  final bool person;
+  const _LabelChip({required this.label});
+  final String label; // Person | Motion | Sound
 
   @override
   Widget build(BuildContext context) {
+    final color = switch (label) {
+      'Person' => AppColors.error,
+      'Sound' => AppColors.night,
+      _ => AppColors.warn,
+    };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-      decoration: BoxDecoration(
-        color: (person ? AppColors.error : AppColors.warn).withValues(alpha: 0.9),
-        borderRadius: BorderRadius.circular(4),
-      ),
+      decoration: BoxDecoration(color: color.withValues(alpha: 0.9), borderRadius: BorderRadius.circular(4)),
       child: Text(
-        person ? 'PERSON' : 'MOTION',
+        label.toUpperCase(),
         style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w700, letterSpacing: 0.5),
       ),
     );
@@ -337,7 +339,7 @@ class _ViewerState extends State<_Viewer> {
                 top: 12,
                 child: Row(
                   children: [
-                    _LabelChip(person: e.label == 'Person'),
+                    _LabelChip(label: e.label),
                     const SizedBox(width: 10),
                     Text(
                       '${e.camera} · ${_time(e.time)} · ${_i + 1} of ${_events.length}',

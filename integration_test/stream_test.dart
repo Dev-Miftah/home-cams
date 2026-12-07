@@ -19,11 +19,13 @@ import 'package:home_cams/core/camera_config.dart';
 import 'package:home_cams/core/ir_detector.dart';
 import 'package:home_cams/core/motion.dart';
 import 'package:home_cams/core/night_filter.dart';
+import 'package:home_cams/core/sound.dart';
 import 'package:home_cams/services/camera_stream.dart';
 import 'package:home_cams/services/ezviz_cloud.dart';
 import 'package:home_cams/services/motion_store.dart';
 import 'package:home_cams/services/rtsp_probe.dart';
 import 'package:home_cams/services/settings_store.dart';
+import 'package:home_cams/services/sound_service.dart';
 import 'package:home_cams/state/app_controller.dart';
 import 'package:home_cams/ui/camera_tile.dart';
 import 'package:flutter/material.dart';
@@ -53,6 +55,8 @@ const _expectPerson = bool.fromEnvironment('EXPECT_PERSON');
 const _onvif = bool.fromEnvironment('ONVIF');
 // Stream path with people walking across (for the motion test).
 const _motionPath = String.fromEnvironment('MOTION_PATH');
+// A stream with an audio track that has a loud beep every 8 s (fake camera's "sound").
+const _soundPath = String.fromEnvironment('SOUND_PATH');
 
 Future<void> _waitFor(bool Function() ok, Duration timeout, String what) async {
   final end = DateTime.now().add(timeout);
@@ -374,6 +378,166 @@ void main() {
     app.dispose();
     await Future<void>.delayed(const Duration(seconds: 1));
   }, timeout: const Timeout(Duration(minutes: 4)));
+
+  testWidgets('sound detection: a loud sound shows SOUND and saves a picture', (tester) async {
+    if (_soundPath.isEmpty) return;
+    await windowManager.ensureInitialized();
+    final pictures = await Directory.systemTemp.createTemp('hc_sound');
+    final app = AppController(
+      _MemoryStore([
+        CameraConfig(
+          id: 's',
+          name: 'Yard',
+          host: _host,
+          port: _port,
+          code: _code,
+          mainPath: _soundPath,
+          subPath: _soundPath,
+          sound: const SoundSettings(enabled: true),
+        ),
+      ]),
+      MotionStore(pictures),
+    );
+    await app.init();
+    await tester.pumpWidget(RepaintBoundary(child: HomeCamsApp(app: app)));
+    await _waitFor(() => app.gridStream('s').isLive, const Duration(seconds: 25), 'sound camera live');
+    await _waitFor(() => app.soundListening('s'), const Duration(seconds: 15), 'listening for sound');
+    final sw = Stopwatch()..start();
+    await _waitFor(() => app.eventsVersion.value > 0, const Duration(seconds: 40), 'a sound event');
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('SOUND'), findsOneWidget, reason: 'badge on the tile');
+    await _waitFor(
+      () => pictures.listSync(recursive: true).whereType<File>().isNotEmpty,
+      const Duration(seconds: 5),
+      'saved picture',
+    );
+    final saved = await app.motionStore.list();
+    expect(saved.first.label, 'Sound');
+    _mark('sound: detected after ${sw.elapsedMilliseconds} ms, picture ${saved.first.file.path.split('/').last}');
+    app.dispose();
+    await Future<void>.delayed(const Duration(seconds: 1));
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
+  testWidgets('sound detection through the cloud uses the tile stream\'s own sound', (tester) async {
+    if (_soundPath.isEmpty) return;
+    // Stand-in for EZVIZ's API, handing out the fake camera's stream with sound.
+    final cloud = EzvizCloud(
+      appKey: 'k',
+      appSecret: 's',
+      post: (url, form) async => url.path.endsWith('token/get')
+          ? {
+              'code': '200',
+              'data': {
+                'accessToken': 'T',
+                'expireTime': DateTime.now().add(const Duration(days: 7)).millisecondsSinceEpoch,
+              },
+            }
+          : {
+              'code': '200',
+              'data': {'url': 'rtsp://admin:$_code@$_host:$_port$_soundPath'},
+            },
+    );
+    // Its "home" address doesn't answer, so it plays through the cloud.
+    final cam = CameraConfig(
+      id: 'c',
+      name: 'Far cam',
+      serial: 'BETEST',
+      host: _host,
+      port: 18599,
+      code: _code,
+      sound: const SoundSettings(enabled: true),
+    );
+    final stream = CameraStream(cam, hd: false, ir: IrSignal(), cloud: () => cloud);
+    await tester.pumpWidget(MaterialApp(home: CameraVideo(stream: stream)));
+    await stream.start();
+    await _waitFor(
+      () => stream.isLive && stream.source == StreamSource.cloud,
+      const Duration(seconds: 25),
+      'live via cloud',
+    );
+    final heard = <double>[];
+    final sounds = SoundService(cameras: () => [cam], gridStream: (_) => stream, onSound: (_, db) => heard.add(db));
+    sounds.start();
+    await _waitFor(() => sounds.listening('c'), const Duration(seconds: 25), 'listening through the cloud stream');
+    final sw = Stopwatch()..start();
+    await _waitFor(() => heard.isNotEmpty, const Duration(seconds: 40), 'the beep heard through the cloud stream');
+    _mark('cloud sound: detected after ${sw.elapsedMilliseconds} ms at ${heard.first.toStringAsFixed(0)} dBFS');
+
+    final pipes = Directory.systemTemp.listSync().where((e) => e.path.contains('hc_tap_')).toList();
+    expect(pipes.every((e) => FileStat.statSync(e.path).type == FileSystemEntityType.pipe), isTrue);
+    await sounds.dispose(); // stops listening (and the tap) for good
+    await Future<void>.delayed(const Duration(seconds: 2));
+    expect(
+      Directory.systemTemp.listSync().where((e) => e.path.contains('hc_tap_')),
+      isEmpty,
+      reason: 'no pipe, and never a leftover file, once listening stops',
+    );
+    // Turning the tap off restarts the cloud stream once (sound output is set when it opens).
+    await _waitFor(() => stream.isLive, const Duration(seconds: 25), 'video back without the tap');
+    stream.dispose();
+    await Future<void>.delayed(const Duration(seconds: 1));
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
+  testWidgets('stop and start a camera; full-view settings panel and sound', (tester) async {
+    if (_soundPath.isEmpty) return;
+    await windowManager.ensureInitialized();
+    await windowManager.setSize(const Size(1400, 820));
+    final app = AppController(
+      _MemoryStore([
+        CameraConfig(
+          id: 'p',
+          name: 'Porch',
+          host: _host,
+          port: _port,
+          code: _code,
+          mainPath: _soundPath,
+          subPath: _soundPath,
+          volume: 0, // no beeps from the speakers during tests
+        ),
+      ]),
+      MotionStore(await Directory.systemTemp.createTemp('hc_stop')),
+    );
+    await app.init();
+    await tester.pumpWidget(RepaintBoundary(child: HomeCamsApp(app: app)));
+    await _waitFor(() => app.gridStream('p').isLive, const Duration(seconds: 25), 'camera live');
+
+    await app.setStopped('p', true);
+    await _waitFor(() => app.gridStream('p').status == StreamStatus.idle, const Duration(seconds: 5), 'stopped');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Porch is stopped'), findsOneWidget);
+    expect(app.camera('p').stopped, isTrue, reason: 'remembered in the settings');
+    await tester.tap(find.text('Start'));
+    await _waitFor(() => app.gridStream('p').isLive, const Duration(seconds: 25), 'live again after Start');
+    _mark('stop/start: stopped and started again');
+
+    app.openFocus('p');
+    await tester.pump(const Duration(milliseconds: 400));
+    app.toggleCameraPanel();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Camera settings'), findsOneWidget, reason: 'panel beside the picture');
+    expect(find.text('Sound detection'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(app.cameraPanel, isFalse, reason: 'Esc closes the panel first');
+    expect(app.focusedId, 'p', reason: 'and keeps the full view open');
+
+    expect(app.soundOn, isFalse, reason: 'full view opens muted');
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(app.soundOn, isTrue);
+    expect(
+      tester.getTopLeft(find.text('All cameras')).dy,
+      lessThan(60),
+      reason: 'the volume slider must not stretch the top bar down to the middle',
+    );
+    await Future<void>.delayed(const Duration(seconds: 3));
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(app.soundOn, isFalse);
+    _mark('full view: settings panel and sound on/off work');
+    app.dispose();
+    await Future<void>.delayed(const Duration(seconds: 1));
+  }, timeout: const Timeout(Duration(minutes: 2)));
 
   testWidgets('switches between this Wi-Fi and EZVIZ cloud by itself', (tester) async {
     if (_lanPort == 0) return;

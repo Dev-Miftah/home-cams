@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
@@ -11,6 +12,7 @@ import '../core/night_filter.dart';
 import '../core/night_shader.dart';
 import '../core/picture_check.dart';
 import 'ezviz_cloud.dart';
+import 'pcm_pipe.dart';
 import 'rtsp_probe.dart';
 
 enum StreamStatus { idle, connecting, live, reconnecting, failed }
@@ -123,6 +125,7 @@ class CameraStream extends ChangeNotifier {
   Timer? _irTimer;
   Timer? _healthTimer;
   Timer? _retryTimer;
+  Timer? _errorCheck;
   final _subs = <StreamSubscription<dynamic>>[];
 
   static const _stallTimeout = Duration(seconds: 8);
@@ -189,8 +192,14 @@ class CameraStream extends ChangeNotifier {
   Future<void> setMuted(bool muted) async {
     if (!withAudio) return;
     _muted = muted;
-    await player.setVolume(muted ? 0 : 100);
+    await player.setVolume(muted ? 0 : _level.toDouble());
     notifyListeners();
+  }
+
+  int _level = 100;
+  Future<void> setLevel(int level) async {
+    _level = level.clamp(0, 100);
+    if (withAudio && !_muted) await player.setVolume(_level.toDouble());
   }
 
   Future<StreamStats> stats() async {
@@ -216,8 +225,10 @@ class CameraStream extends ChangeNotifier {
 
   @override
   void dispose() {
+    if (_disposed) return;
     _disposed = true;
     _watchdog?.cancel();
+    _errorCheck?.cancel();
     _irTimer?.cancel();
     _healthTimer?.cancel();
     _retryTimer?.cancel();
@@ -225,9 +236,13 @@ class CameraStream extends ChangeNotifier {
       s.cancel();
     }
     ir.removeListener(_applyFilter);
-    player.dispose();
+    _closed = Future.wait([player.dispose(), if (_tapPipe != null) _tapPipe!.close()]);
     super.dispose();
   }
+
+  // Completes once the player is gone and mpv no longer calls back into Dart.
+  Future<void> get closed => _closed ?? Future.value();
+  Future<void>? _closed;
 
   // ── Connection ──
 
@@ -237,11 +252,13 @@ class CameraStream extends ChangeNotifier {
     _retryTimer?.cancel();
     _retryTimer = null;
     _retryPending = false;
+    _errorCheck?.cancel();
+    _errorCheck = null;
 
     if (!_config.canPlay(cloudReady: _cloudReady)) {
       _setSource(StreamSource.none);
       await player.stop();
-      _set(StreamStatus.idle, 'Not set up yet');
+      _set(StreamStatus.idle, _config.stopped ? 'Stopped' : 'Not set up yet');
       return;
     }
 
@@ -289,6 +306,14 @@ class CameraStream extends ChangeNotifier {
   // in-memory buffer so chunk boundaries don't stutter (never on disk).
   Future<void> _tuneForSource() async {
     final cloud = _source == StreamSource.cloud;
+    // Over the local network EZVIZ audio carries timestamps hours away from the
+    // video, so this player never starts it; full-view sound uses an audio-only
+    // connection instead (CameraAudio) and this one skips decoding audio.
+    if (withAudio) {
+      await _native.setProperty('aid', cloud ? 'auto' : 'no');
+    } else {
+      await _applySoundTap(cloud);
+    }
     await _native.setProperty('cache', cloud ? 'yes' : 'no');
     await _native.setProperty('cache-secs', cloud ? '8' : '1');
   }
@@ -372,7 +397,22 @@ class CameraStream extends ChangeNotifier {
 
   void _onError(String error) {
     debugPrint('[${_config.name}${hd ? ' HD' : ''}] $error');
-    if (_status != StreamStatus.failed) _scheduleReconnect('Connection lost');
+    if (_status == StreamStatus.failed) return;
+    // EZVIZ's HLS servers close the connection between chunks every minute or
+    // two; mpv reports an error, then fetches the next chunk on a new connection
+    // without a gap. Restarting there would only blank the picture, so restart
+    // only if the video really stopped.
+    if (_status == StreamStatus.live && _source == StreamSource.cloud) {
+      _errorCheck ??= Timer(const Duration(milliseconds: 2500), () {
+        _errorCheck = null;
+        if (_status != StreamStatus.live) return;
+        if (DateTime.now().difference(_lastProgress) > const Duration(seconds: 1)) {
+          _scheduleReconnect('Connection lost');
+        }
+      });
+      return;
+    }
+    _scheduleReconnect('Connection lost');
   }
 
   void _tick() {
@@ -440,6 +480,51 @@ class CameraStream extends ChangeNotifier {
   }
 
   static Duration _backoff(int attempt) => Duration(seconds: const [1, 2, 4, 8, 15][(attempt - 1).clamp(0, 4)]);
+
+  // ── Sound detection on the cloud ──
+  //
+  // The cloud's HLS stream carries sound with matching timestamps, so the tile's
+  // own (silent) player can send it to the app: no second cloud stream. Over the
+  // local network the camera's timestamps are off and SoundService uses a
+  // separate audio-only connection instead.
+
+  void Function(double db)? _soundTap;
+  PcmPipe? _tapPipe;
+
+  Future<void> setSoundTap(void Function(double db)? onLevel) async {
+    final wasOn = _soundTap != null;
+    _soundTap = onLevel;
+    if ((onLevel != null) == wasOn) return;
+    // Sound output is chosen when the stream opens: restart a cloud stream in use.
+    if (_source == StreamSource.cloud && _status != StreamStatus.idle && _status != StreamStatus.failed) {
+      await retry();
+    }
+    if (onLevel == null) {
+      final pipe = _tapPipe;
+      _tapPipe = null;
+      await pipe?.close();
+    }
+  }
+
+  Future<void> _applySoundTap(bool cloud) async {
+    final tap = _soundTap;
+    if (cloud && tap != null) {
+      _tapPipe ??= await PcmPipe.create(
+        '${Directory.systemTemp.path}/hc_tap_${identityHashCode(this)}.pcm',
+        (db) => _soundTap?.call(db),
+      );
+    }
+    final pipe = _tapPipe;
+    if (cloud && tap != null && pipe != null) {
+      for (final e in pipe.playerProperties.entries) {
+        await _native.setProperty(e.key, e.value);
+      }
+      await _native.setProperty('aid', 'auto');
+    } else {
+      // Never decode sound without a pipe to send it to.
+      await _native.setProperty('aid', 'no');
+    }
+  }
 
   // ── Night filter ──
 
@@ -509,6 +594,11 @@ class CameraStream extends ChangeNotifier {
   void _set(StreamStatus status, String? message) {
     if (_disposed) return;
     if (_status == status && _message == message) return;
+    if (_status != status) {
+      debugPrint(
+        '[${_config.name}${hd ? ' HD' : ''}] ${status.name}${message == null ? '' : ': $message'} (${_source.label})',
+      );
+    }
     _status = status;
     _message = message;
     notifyListeners();

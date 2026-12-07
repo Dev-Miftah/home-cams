@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -7,6 +8,7 @@ import '../core/night_filter.dart';
 import '../services/camera_stream.dart';
 import '../state/app_controller.dart';
 import 'camera_tile.dart';
+import 'camera_settings.dart';
 import 'theme.dart';
 import 'widgets/motion_badge.dart';
 import 'widgets/status_pill.dart';
@@ -59,7 +61,7 @@ class _FocusViewState extends State<FocusView> {
     if (!_controlsVisible) setState(() => _controlsVisible = true);
     _hideTimer = Timer(const Duration(seconds: 3), () {
       // Keep everything on screen while drawing zones.
-      if (mounted && !widget.app.editingZones) setState(() => _controlsVisible = false);
+      if (mounted && !widget.app.editingZones && !widget.app.cameraPanel) setState(() => _controlsVisible = false);
     });
   }
 
@@ -98,6 +100,7 @@ class _FocusViewState extends State<FocusView> {
                       stream: statusSource,
                       onRetry: () => app.retry(widget.cameraId),
                       onSettings: widget.onSettings,
+                      onStart: () => app.setStopped(widget.cameraId, false),
                     ),
                   if (app.showStats) Positioned(left: 16, bottom: 16, child: _StatsPanel(stream: shown)),
                   _fade(
@@ -128,6 +131,13 @@ class _FocusViewState extends State<FocusView> {
                       ),
                     ),
                   ],
+                  if (app.cameraPanel)
+                    Positioned(
+                      top: _band,
+                      right: 0,
+                      bottom: 0,
+                      child: _CameraPanel(app: app, cameraId: widget.cameraId),
+                    ),
                   if (editing)
                     Align(
                       alignment: Alignment.bottomCenter,
@@ -292,12 +302,13 @@ class _ControlBar extends StatelessWidget {
           const Spacer(),
           _NightControls(app: app, stream: stream),
           const SizedBox(width: 8),
-          if (audioStream != null)
-            _BarButton(
-              tooltip: audioStream!.muted ? 'Unmute (M)' : 'Mute (M)',
-              icon: audioStream!.muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-              onPressed: () => audioStream!.setMuted(!audioStream!.muted),
-            ),
+          _BarButton(
+            tooltip: app.soundOn ? 'Mute (M)' : 'Sound on (M)',
+            icon: app.soundOn ? Icons.volume_up_rounded : Icons.volume_off_rounded,
+            active: app.soundOn,
+            onPressed: app.toggleSound,
+          ),
+          if (app.soundOn) _VolumeSlider(key: ValueKey('volume-${cfg.id}'), app: app, cameraId: cfg.id),
           _BarButton(
             tooltip: 'Motion zones (Z)',
             icon: Icons.highlight_alt_rounded,
@@ -312,9 +323,118 @@ class _ControlBar extends StatelessWidget {
             onPressed: app.toggleStats,
           ),
           _BarButton(
+            tooltip: 'Camera settings',
+            icon: Icons.tune_rounded,
+            active: app.cameraPanel,
+            onPressed: app.toggleCameraPanel,
+          ),
+          _BarButton(
             tooltip: fullScreen ? 'Exit full screen (F)' : 'Full screen (F)',
             icon: fullScreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
             onPressed: onToggleFullScreen,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _VolumeSlider extends StatefulWidget {
+  const _VolumeSlider({super.key, required this.app, required this.cameraId});
+  final AppController app;
+  final String cameraId;
+
+  @override
+  State<_VolumeSlider> createState() => _VolumeSliderState();
+}
+
+class _VolumeSliderState extends State<_VolumeSlider> {
+  late double _value = widget.app.camera(widget.cameraId).volume.toDouble();
+
+  @override
+  Widget build(BuildContext context) {
+    // A fixed height: Slider grows to all the height it's allowed, which stretched the
+    // whole top bar to the window's height and pushed it to the middle.
+    return SizedBox(
+      width: 110,
+      height: 32,
+      child: SliderTheme(
+        data: SliderTheme.of(context).copyWith(
+          trackHeight: 3,
+          thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+          overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+          activeTrackColor: AppColors.accent,
+          inactiveTrackColor: AppColors.border,
+          thumbColor: AppColors.accent,
+        ),
+        child: Slider(
+          value: _value,
+          max: 100,
+          semanticFormatterCallback: (v) => 'Volume ${v.round()}%',
+          onChanged: (v) {
+            setState(() => _value = v);
+            widget.app.previewVolume(v.round());
+          },
+          onChangeEnd: (v) => widget.app.saveVolume(widget.cameraId, v.round()),
+        ),
+      ),
+    );
+  }
+}
+
+// This camera's settings beside the picture; changes apply while you watch.
+class _CameraPanel extends StatelessWidget {
+  const _CameraPanel({required this.app, required this.cameraId});
+  final AppController app;
+  final String cameraId;
+
+  @override
+  Widget build(BuildContext context) {
+    final cams = app.cameras;
+    final index = cams.indexWhere((c) => c.id == cameraId);
+    if (index < 0) return const SizedBox.shrink();
+    final width = math.min(560.0, MediaQuery.sizeOf(context).width * 0.5);
+    return Container(
+      width: width,
+      decoration: const BoxDecoration(
+        color: AppColors.background,
+        border: Border(left: BorderSide(color: AppColors.border)),
+        boxShadow: [BoxShadow(color: Colors.black54, blurRadius: 24)],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 8, 4),
+            child: Row(
+              children: [
+                const Text(
+                  'Camera settings',
+                  style: TextStyle(color: AppColors.text, fontSize: 15, fontWeight: FontWeight.w600),
+                ),
+                const Spacer(),
+                IconButton(
+                  tooltip: 'Close (Esc)',
+                  iconSize: 20,
+                  color: AppColors.textDim,
+                  onPressed: app.toggleCameraPanel,
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+              child: CameraSettingsCard(
+                key: ValueKey('panel-$cameraId'),
+                app: app,
+                config: cams[index],
+                index: index,
+                count: cams.length,
+                inPanel: true,
+              ),
+            ),
           ),
         ],
       ),

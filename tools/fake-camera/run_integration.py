@@ -51,7 +51,7 @@ def main():
         'CAM_HOST': '127.0.0.1', 'CAM_PORT': PORT, 'CAM_CODE': 'TESTCD',
         'NIGHT_MAIN': '/night_main', 'NIGHT_SUB': '/night_sub',
         'CAM_DAY_MAIN': '/main', 'CAM_DAY_SUB': '/sub',
-        'RECONNECT_TEST': 'true', 'LAN_PORT': LAN_PORT, 'MOTION_PATH': '/motion', 'ONVIF': 'true',
+        'RECONNECT_TEST': 'true', 'LAN_PORT': LAN_PORT, 'MOTION_PATH': '/motion', 'ONVIF': 'true', 'SOUND_PATH': '/sound',
         'EXPECT_PERSON': 'true' if args.expect_person else 'false',
     }
     cmd = ['flutter', 'test', 'integration_test/stream_test.dart', '-d', 'macos']

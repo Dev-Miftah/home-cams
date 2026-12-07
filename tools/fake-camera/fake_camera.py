@@ -11,6 +11,9 @@ STREAMS_DIR holds Annex-B .h264 files (see make_streams.sh). Each file
 paths /h264/ch1/main/av_stream and /h264/ch1/sub/av_stream map to main.h264
 and sub.h264.
 
+A <name>.aac file (ADTS) next to <name>.h264 adds an AAC audio track to that
+stream, sent like cameras do (RTP mpeg4-generic, AAC-hbr).
+
 Send SIGUSR1 to freeze/unfreeze the picture (the connection stays open), to
 test the app's "video froze" recovery.
 """
@@ -64,13 +67,38 @@ def rtp_packets(au, seq, ts, ssrc):
     return out, seq
 
 
+def load_adts(path):
+    """ADTS file → (raw AAC frames, AudioSpecificConfig hex, sample rate)."""
+    data = open(path, 'rb').read()
+    rates = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350]
+    frames, i, cfg, rate = [], 0, None, 8000
+    while i + 7 <= len(data):
+        if data[i] != 0xFF or (data[i + 1] & 0xF0) != 0xF0:
+            i += 1
+            continue
+        protection_absent = data[i + 1] & 1
+        aot = (data[i + 2] >> 6) + 1
+        sfi = (data[i + 2] >> 2) & 0x0F
+        ch = ((data[i + 2] & 1) << 2) | (data[i + 3] >> 6)
+        length = ((data[i + 3] & 3) << 11) | (data[i + 4] << 3) | (data[i + 5] >> 5)
+        header = 7 if protection_absent else 9
+        frames.append(data[i + header:i + length])
+        if cfg is None:
+            cfg, rate = '%04x' % ((aot << 11) | (sfi << 7) | (ch << 3)), rates[sfi]
+        i += length
+    return frames, cfg, rate
+
+
 class Camera:
     def __init__(self, args):
         self.args = args
         self.streams = {}
+        self.audio = {}
         for f in sorted(os.listdir(args.streams)):
             if f.endswith('.h264'):
                 self.streams['/' + f[:-5]] = load(os.path.join(args.streams, f))
+            elif f.endswith('.aac'):
+                self.audio['/' + f[:-4]] = load_adts(os.path.join(args.streams, f))
         if '/main' in self.streams:
             self.streams['/h264/ch1/main/av_stream'] = self.streams['/main']
         if '/sub' in self.streams:
@@ -117,7 +145,22 @@ class Camera:
         m = re.match(r'rtsp://[^/]+(/[^?]*)', url)
         return m.group(1).rstrip('/') if m else ''
 
-    async def stream(self, writer, path):
+    async def stream_audio(self, writer, path, channel):
+        frames, _, rate = self.audio[path]
+        seq, ts, ssrc = random.randint(0, 65535), random.randint(0, 2**31), random.getrandbits(32)
+        start, i = time.monotonic(), 0
+        while True:
+            frame = frames[i % len(frames)]
+            au = struct.pack('!HH', 16, len(frame) << 3)  # AU-headers-length, then size/index
+            p = struct.pack('!BBHII', 0x80, 0x80 | 97, seq & 0xFFFF, ts & 0xFFFFFFFF, ssrc) + au + frame
+            writer.write(b'$' + bytes([channel]) + struct.pack('!H', len(p)) + p)
+            await writer.drain()
+            seq, ts, i = seq + 1, ts + 1024, i + 1
+            delay = start + i * 1024 / rate - time.monotonic()
+            if delay > 0:
+                await asyncio.sleep(delay)
+
+    async def stream(self, writer, path, channel=0):
         aus, _, _ = self.streams[path]
         seq, ts, ssrc = random.randint(0, 65535), random.randint(0, 2**31), random.getrandbits(32)
         start, i = time.monotonic(), 0
@@ -127,7 +170,7 @@ class Camera:
                 start, i = time.monotonic(), 0
             pkts, seq = rtp_packets(aus[i % len(aus)], seq, ts, ssrc)
             for p in pkts:
-                writer.write(b'$\x00' + struct.pack('!H', len(p)) + p)
+                writer.write(b'$' + bytes([channel]) + struct.pack('!H', len(p)) + p)
             await writer.drain()
             i += 1
             ts += 90000 // FPS
@@ -136,7 +179,8 @@ class Camera:
                 await asyncio.sleep(delay)
 
     async def handle_rtsp(self, reader, writer):
-        nonce, session, path, task = os.urandom(16).hex(), str(random.randint(10**7, 10**8)), None, None
+        nonce, session, path = os.urandom(16).hex(), str(random.randint(10**7, 10**8)), None
+        tasks, tracks = [], {}  # track id → interleaved channel
         try:
             while True:
                 req = await self.read_request(reader)
@@ -166,17 +210,31 @@ class Camera:
                         sdp = (f'v=0\r\no=- {session} 1 IN IP4 127.0.0.1\r\ns=FakeCam\r\nc=IN IP4 0.0.0.0\r\nt=0 0\r\n'
                                f'a=control:*\r\nm=video 0 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\n'
                                f'a=fmtp:96 packetization-mode=1;profile-level-id={sps[1:4].hex()};'
-                               f'sprop-parameter-sets={b64(sps)},{b64(pps)}\r\na=control:trackID=1\r\n').encode()
+                               f'sprop-parameter-sets={b64(sps)},{b64(pps)}\r\na=control:trackID=1\r\n')
+                        if path in self.audio:
+                            _, cfg, rate = self.audio[path]
+                            sdp += (f'm=audio 0 RTP/AVP 97\r\na=rtpmap:97 mpeg4-generic/{rate}/1\r\n'
+                                    f'a=fmtp:97 streamtype=5;profile-level-id=15;mode=AAC-hbr;config={cfg};'
+                                    f'sizelength=13;indexlength=3;indexdeltalength=3\r\na=control:trackID=2\r\n')
+                        sdp = sdp.encode()
                         reply(200, 'OK', {'Content-Type': 'application/sdp', 'Content-Base': url.rstrip('/') + '/'}, sdp)
                 elif method == 'SETUP':
                     if 'TCP' not in headers.get('transport', '').upper():
                         reply(461, 'Unsupported Transport')
                     else:
-                        reply(200, 'OK', {'Transport': 'RTP/AVP/TCP;unicast;interleaved=0-1', 'Session': f'{session};timeout=60'})
+                        m = re.search(r'interleaved=(\d+)', headers.get('transport', ''))
+                        channel = int(m.group(1)) if m else 2 * len(tracks)
+                        track = 2 if url.rstrip('/').endswith('trackID=2') else 1
+                        tracks[track] = channel
+                        reply(200, 'OK', {'Transport': f'RTP/AVP/TCP;unicast;interleaved={channel}-{channel + 1}',
+                                          'Session': f'{session};timeout=60'})
                 elif method == 'PLAY':
                     reply(200, 'OK', {'Session': session, 'Range': 'npt=0.000-'})
                     await writer.drain()
-                    task = asyncio.create_task(self.stream(writer, path))
+                    if 1 in tracks or not tracks:
+                        tasks.append(asyncio.create_task(self.stream(writer, path, tracks.get(1, 0))))
+                    if 2 in tracks and path in self.audio:
+                        tasks.append(asyncio.create_task(self.stream_audio(writer, path, tracks[2])))
                 elif method == 'GET_PARAMETER':
                     reply(200, 'OK', {'Session': session})
                 elif method == 'TEARDOWN':
@@ -188,8 +246,8 @@ class Camera:
         except (ConnectionError, asyncio.IncompleteReadError):
             pass
         finally:
-            if task:
-                task.cancel()
+            for t in tasks:
+                t.cancel()
             writer.close()
 
     # ── ONVIF (discovery + Media service) ──

@@ -15,12 +15,24 @@ Each tile shows:
 - a status pill: **LIVE · LAN** when playing directly over your network, **LIVE · CLOUD** when
   playing through EZVIZ cloud, or *Connecting…* / *Reconnecting…* with the reason
 - the night filter state, for example **Night Auto** or **Night · Strong** while it's working
-- a **MOTION** or **PERSON** badge for a few seconds after motion detection fires
+- a **MOTION**, **PERSON** or **SOUND** badge for a few seconds after a detection
+- an **SD** chip when the HD fallback is active (see *HD keeps dropping* below)
+
+Hover over a tile for quick buttons: **Snapshot**, **Stop / Start**, **Camera settings** (opens
+Settings at that camera), **Reconnect** and **Full view**.
 
 To save network and CPU, the grid plays each camera's **small stream** (often 640 × 360). To use
 the HD stream in the grid instead, turn on **Settings → camera → Use HD in the grid**.
 
-Change the order of cameras with **↑ ↓** on each camera card in Settings.
+**Change the order** by dragging a tile onto another tile's place, or with **↑ ↓** on each
+camera card in Settings. The order is saved, and the `1`–`9` keys follow it.
+
+### Stopping a camera
+
+Stop a camera you don't need for a while (from the tile's hover buttons, the camera's settings,
+or `P` in full view). A stopped camera has **no connection at all**: no video, no motion or sound
+detection and no network use. Its tile shows *Stopped* with a **Start** button, and it stays
+stopped after restarting the app until you start it again.
 
 ## Full view
 
@@ -37,10 +49,11 @@ below the picture keeps the controls from covering it.
 | **All cameras** (or `Esc`) | Back to the grid |
 | **‹ ›** at the sides (or `←` `→`) | Previous / next camera |
 | **Auto / On / Off**, **Strong ▾** | [Night filter](night-filter.md) mode and strength for this camera |
-| Speaker (`M`) | Sound on or off (full view only; the grid is always silent) |
+| Speaker (`M`) | Sound on or off, with a volume slider while on. Full view always opens muted. See [sound](sound.md) |
 | Dashed square (`Z`) | Draw [motion zones](motion-detection.md) |
 | Camera (`S`) | Save a [snapshot](events-and-snapshots.md) |
 | ⓘ (`I`) | Stream info: source, resolution, frame rate, bitrate, decoder, night filter |
+| Sliders (⚙) | This camera's settings in a panel beside the picture; changes apply while you watch. `Esc` closes it |
 | Full screen (`F`) | Full screen on or off |
 
 ## Staying live
@@ -52,8 +65,9 @@ Home Cams watches every stream and fixes problems by itself:
 - **Grey picture:** if damaged data from the camera leaves the picture flat grey, the stream is
   started afresh within about 10 seconds.
 - **HD keeps dropping:** with *Use HD in the grid* on, if the HD stream freezes or the camera
-  cuts it twice within 3 minutes, the tile switches to the camera's smaller stream. HD is tried
-  again after you change the setting or restart the app.
+  cuts it twice within 3 minutes, the tile switches to the camera's smaller stream and shows
+  **SD** for 24 hours (also after a restart). Switch *Use HD in the grid* off and on to try HD
+  again sooner.
 - **Dropped connection:** a direct stream that was playing reconnects within a second. If that
   fails, it retries after 1, 2, 4, 8, then every 15 seconds.
 - **Wrong password or wrong stream path:** it stops and tells you, because cameras lock you out
@@ -62,6 +76,9 @@ Home Cams watches every stream and fixes problems by itself:
 - **New IP address (EZVIZ):** the camera is found again by its verification code.
 - **Away from home (EZVIZ):** the camera moves to EZVIZ cloud, and back to the direct
   stream once it's reachable again. See [cloud fallback](cloud-fallback.md).
+- **Cloud connection hiccups:** EZVIZ's servers close the connection between video chunks every
+  minute or two. The player picks up the next chunk by itself, so Home Cams only restarts a cloud
+  stream if its picture really stops.
 
 Press `R` to reconnect by hand.
 

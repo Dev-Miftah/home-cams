@@ -17,6 +17,7 @@ server of its own.
 | Connection | When |
 |---|---|
 | Your cameras (RTSP, usually port 554) | Whenever their video plays |
+| Your cameras, audio only (RTSP) | While you listen in full view, and for each camera with sound detection on while it plays over your network (through the cloud, sound detection uses the stream that's already open) |
 | Your local network: ONVIF discovery (UDP multicast `239.255.255.250:3702`) and a check of ports 554 and 9010 on each address | When you click **Find cameras**, and when an EZVIZ camera needs to be found again after its address changed |
 | Your cameras' ONVIF service (HTTP) | When you add a camera from **Find cameras** |
 | EZVIZ Open Platform (`*.ezvizlife.com`) | Only if you entered EZVIZ cloud keys, and only for EZVIZ cameras that aren't on your network |
@@ -32,6 +33,12 @@ Moving secrets to the macOS **Keychain** is planned. It was left out of version 
 builds without a paid Apple Developer ID get a new code signature with every update, and the
 Keychain would then ask for your Mac password after each update. FileVault (on by default on
 recent Macs) encrypts the whole disk, including this file.
+
+## Sound
+
+Sound detection measures loudness only, ten times a second, in memory. The sound itself is never
+recorded, saved or sent anywhere. When you listen in full view, the sound goes straight to your
+speakers.
 
 ## Pictures
 

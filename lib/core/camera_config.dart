@@ -1,6 +1,7 @@
 import 'camera_brand.dart';
 import 'motion.dart';
 import 'night_filter.dart';
+import 'sound.dart';
 
 class CameraConfig {
   const CameraConfig({
@@ -21,6 +22,9 @@ class CameraConfig {
     this.nightMode = NightMode.auto,
     this.nightPreset = NightPreset.strong,
     this.motion = const MotionSettings(),
+    this.sound = const SoundSettings(),
+    this.stopped = false,
+    this.volume = 80,
   });
 
   // A new camera with the brand's usual user name and stream paths.
@@ -55,17 +59,20 @@ class CameraConfig {
   final NightMode nightMode;
   final NightPreset nightPreset;
   final MotionSettings motion;
+  final SoundSettings sound;
+  final bool stopped; // stopped by the user: no connection at all until started again
+  final int volume; // 0–100, full-view sound
 
   bool get hasLocal => brand.usesUrls ? mainUrl.isNotEmpty : host.isNotEmpty && code.isNotEmpty;
 
   // Camera search tells cameras apart by logging in. Only EZVIZ verification codes
   // are unique per camera; other brands often share one password, and trying it on
   // every camera on the network could lock them out.
-  bool get locatable => brand == CameraBrand.ezviz && code.isNotEmpty;
+  bool get locatable => brand == CameraBrand.ezviz && code.isNotEmpty && !stopped;
 
   bool canUseCloud({required bool cloudReady}) => brand.cloud && cloudReady && cloudFallback && serial.isNotEmpty;
 
-  bool canPlay({required bool cloudReady}) => hasLocal || canUseCloud(cloudReady: cloudReady);
+  bool canPlay({required bool cloudReady}) => !stopped && (hasLocal || canUseCloud(cloudReady: cloudReady));
 
   // Where the camera answers on the local network (used for the quick LAN check).
   String get lanHost => brand.usesUrls ? (Uri.tryParse(mainUrl)?.host ?? '') : host;
@@ -95,6 +102,7 @@ class CameraConfig {
 
   // Same stream address, ignoring presentation-only fields like name or night mode.
   bool sameStreamAs(CameraConfig other) =>
+      stopped == other.stopped &&
       brand == other.brand &&
       host == other.host &&
       port == other.port &&
@@ -125,6 +133,9 @@ class CameraConfig {
     NightMode? nightMode,
     NightPreset? nightPreset,
     MotionSettings? motion,
+    SoundSettings? sound,
+    bool? stopped,
+    int? volume,
   }) {
     return CameraConfig(
       id: id,
@@ -144,6 +155,9 @@ class CameraConfig {
       nightMode: nightMode ?? this.nightMode,
       nightPreset: nightPreset ?? this.nightPreset,
       motion: motion ?? this.motion,
+      sound: sound ?? this.sound,
+      stopped: stopped ?? this.stopped,
+      volume: volume ?? this.volume,
     );
   }
 
@@ -173,6 +187,9 @@ class CameraConfig {
     'nightMode': nightMode.name,
     'nightPreset': nightPreset.name,
     'motion': motion.toJson(),
+    'sound': sound.toJson(),
+    'stopped': stopped,
+    'volume': volume,
   };
 
   // Settings saved before brands existed have no 'brand' and load as EZVIZ.
@@ -195,6 +212,9 @@ class CameraConfig {
       nightMode: NightMode.parse(json['nightMode'] as String?),
       nightPreset: NightPreset.parse(json['nightPreset'] as String?),
       motion: MotionSettings.fromJson((json['motion'] as Map?)?.cast<String, dynamic>()),
+      sound: SoundSettings.fromJson((json['sound'] as Map?)?.cast<String, dynamic>()),
+      stopped: json['stopped'] as bool? ?? false,
+      volume: (json['volume'] as int? ?? 80).clamp(0, 100),
     );
   }
 }

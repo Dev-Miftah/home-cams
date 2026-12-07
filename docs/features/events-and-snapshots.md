@@ -17,7 +17,7 @@ When [motion detection](motion-detection.md) fires, Home Cams saves a picture wi
 around what moved. They're sorted by camera and day:
 
 ```
-~/Pictures/Home Cams/Motion/<camera name>/<yyyy-MM-dd>/<HH.mm.ss> <Motion or Person>.jpg
+~/Pictures/Home Cams/Motion/<camera name>/<yyyy-MM-dd>/<HH.mm.ss> <Motion, Person or Sound>.jpg
 ```
 
 Old pictures are deleted automatically by the limits in **Settings → App** (7 days and 1 GB by

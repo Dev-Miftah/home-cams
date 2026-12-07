@@ -27,6 +27,11 @@ FF=(ffmpeg -hide_banner -loglevel error -y)
   -filter_complex "[0:v]noise=c0s=10:allf=t[bg];[bg][1:v]overlay=x='-40+t*100':y=40:shortest=1,format=yuv420p" \
   -t 8 "${X[@]}" "$OUT/motion.h264"
 
+# A camera with sound: quiet hiss with a loud half-second beep 4 s into each 8 s loop.
+cp "$OUT/sub.h264" "$OUT/sound.h264"
+"${FF[@]}" -f lavfi -i "aevalsrc='if(between(mod(t\,8)\,4\,4.5)\,0.8*sin(2*PI*880*t)\,0.01*(random(0)-0.5))':s=8000:d=8" \
+  -ac 1 -c:a aac -b:a 32k -f adts "$OUT/sound.aac"
+
 if [[ -n "$PIC" ]]; then
   "${FF[@]}" -loop 1 -i "$PIC" -t 8 -vf "scale=1920:1080,zoompan=z='1+0.0008*on':d=1:s=1280x720:fps=15,format=yuv420p" "${X[@]}" "$OUT/view_main.h264"
   "${FF[@]}" -loop 1 -i "$PIC" -t 8 -vf "scale=1280:720,zoompan=z='1+0.0008*on':d=1:s=640x360:fps=15,format=yuv420p" "${X[@]}" "$OUT/view_sub.h264"

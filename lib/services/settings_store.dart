@@ -14,6 +14,7 @@ class AppPrefs {
     this.motionKeepDays = 7,
     this.motionMaxMb = 1024,
     this.motionSavePictures = true,
+    this.hdPausedUntil = const {},
   });
 
   final bool keepAwake;
@@ -24,6 +25,7 @@ class AppPrefs {
   final int motionKeepDays; // motion pictures older than this are deleted
   final int motionMaxMb; // and the oldest go first past this total size
   final bool motionSavePictures; // off: detections only show the badge
+  final Map<String, int> hdPausedUntil; // camera id → epoch ms: grid shows the small stream until then
 
   bool get cloudReady => cloudAppKey.isNotEmpty && cloudAppSecret.isNotEmpty;
 
@@ -36,6 +38,7 @@ class AppPrefs {
     int? motionKeepDays,
     int? motionMaxMb,
     bool? motionSavePictures,
+    Map<String, int>? hdPausedUntil,
   }) => AppPrefs(
     keepAwake: keepAwake ?? this.keepAwake,
     alwaysOnTop: alwaysOnTop ?? this.alwaysOnTop,
@@ -45,6 +48,7 @@ class AppPrefs {
     motionKeepDays: motionKeepDays ?? this.motionKeepDays,
     motionMaxMb: motionMaxMb ?? this.motionMaxMb,
     motionSavePictures: motionSavePictures ?? this.motionSavePictures,
+    hdPausedUntil: hdPausedUntil ?? this.hdPausedUntil,
   );
 }
 
@@ -60,6 +64,7 @@ class SettingsStore {
   static const _motionKeepDaysKey = 'motion.keepDays';
   static const _motionMaxMbKey = 'motion.maxMb';
   static const _motionSaveKey = 'motion.savePictures';
+  static const _hdPausedKey = 'hd.pausedUntil';
 
   Future<List<CameraConfig>> loadCameras() async {
     final raw = await _prefs.getString(_camerasKey);
@@ -84,7 +89,17 @@ class SettingsStore {
     motionKeepDays: await _prefs.getInt(_motionKeepDaysKey) ?? 7,
     motionMaxMb: await _prefs.getInt(_motionMaxMbKey) ?? 1024,
     motionSavePictures: await _prefs.getBool(_motionSaveKey) ?? true,
+    hdPausedUntil: _intMap(await _prefs.getString(_hdPausedKey)),
   );
+
+  static Map<String, int> _intMap(String? raw) {
+    if (raw == null) return const {};
+    try {
+      return (jsonDecode(raw) as Map).map((k, v) => MapEntry(k as String, (v as num).toInt()));
+    } on Object {
+      return const {};
+    }
+  }
 
   Future<void> savePrefs(AppPrefs prefs) async {
     await _prefs.setBool(_keepAwakeKey, prefs.keepAwake);
@@ -95,5 +110,6 @@ class SettingsStore {
     await _prefs.setInt(_motionKeepDaysKey, prefs.motionKeepDays);
     await _prefs.setInt(_motionMaxMbKey, prefs.motionMaxMb);
     await _prefs.setBool(_motionSaveKey, prefs.motionSavePictures);
+    await _prefs.setString(_hdPausedKey, jsonEncode(prefs.hdPausedUntil));
   }
 }

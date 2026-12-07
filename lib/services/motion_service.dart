@@ -15,11 +15,12 @@ import 'vision_service.dart';
 class MotionEvent {
   const MotionEvent({required this.cameraId, required this.label, required this.time, this.path});
   final String cameraId;
-  final String label; // Person | Motion
+  final String label; // Person | Motion | Sound
   final DateTime time;
   final String? path;
 
   bool get person => label == 'Person';
+  bool get sound => label == 'Sound';
 }
 
 class MotionService {
@@ -89,6 +90,36 @@ class MotionService {
     _watchers.clear();
     _cleanupTimer?.cancel();
     _worker.dispose();
+  }
+
+  // A picture of this moment for an event the picture didn't show (a sound).
+  Future<String?> savePicture(String id, String label) async {
+    final stream = streamFor(id);
+    if (stream == null || !stream.isLive) return null;
+    final width = stream.player.state.width, height = stream.player.state.height;
+    if (width == null || height == null || width <= 0 || height <= 0) return null;
+    try {
+      final raw = await stream.player.screenshot(format: null);
+      if (raw == null || raw.length < width * height * 4) return null;
+      final cfg = camera(id);
+      final frame = EventFrame(
+        bgra: raw,
+        width: width,
+        height: height,
+        stride: raw.length ~/ height,
+        night: stream.nightActive ? cfg.nightPreset.tuning : null,
+      );
+      final jpeg = await Isolate.run(() => encodeEventPicture(frame));
+      final path = await store.save(cfg.name, label, DateTime.now(), jpeg);
+      if (++_savesSinceCleanup >= 20) {
+        _savesSinceCleanup = 0;
+        unawaited(cleanup());
+      }
+      return path;
+    } catch (e) {
+      debugPrint('[$id] saving $label picture failed: $e');
+      return null;
+    }
   }
 
   Future<void> _run(String id, _Watcher w) async {

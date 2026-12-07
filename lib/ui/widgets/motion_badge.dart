@@ -31,13 +31,15 @@ class MotionBadge extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
-                        e.person ? Icons.directions_walk_rounded : Icons.motion_photos_on_rounded,
+                        e.sound
+                            ? Icons.graphic_eq_rounded
+                            : (e.person ? Icons.directions_walk_rounded : Icons.motion_photos_on_rounded),
                         size: 12,
                         color: Colors.white,
                       ),
                       const SizedBox(width: 4),
                       Text(
-                        e.person ? 'PERSON' : 'MOTION',
+                        e.sound ? 'SOUND' : (e.person ? 'PERSON' : 'MOTION'),
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 10.5,

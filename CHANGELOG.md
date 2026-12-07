@@ -6,6 +6,41 @@ All notable changes to Home Cams are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.0.3] - 2026-12-07
+
+### Added
+
+- **Sound in full view:** the speaker button (or `M`) plays the camera's sound, with a volume
+  slider that's remembered per camera. Full view still opens muted. Over your network this uses a
+  small audio-only connection, because EZVIZ audio timestamps don't match the video and the video
+  player never started the sound.
+- **Sound detection:** a **SOUND** badge, and an optional picture in Motion events, when something
+  is clearly louder than the camera's usual background. Low/Medium/High sensitivity, per camera.
+  Works over your network (a small audio-only connection) and through EZVIZ cloud (from the tile's
+  own stream, with no extra data). Only loudness is measured; nothing is recorded.
+- **Camera settings in full view:** a panel beside the picture with that camera's settings.
+- **Stop and start a camera:** no connection at all while stopped, remembered across restarts.
+  From the tile, the camera's settings, or `P` in full view.
+- **Tile buttons on hover:** snapshot, stop/start, camera settings, reconnect, full view.
+- **Drag tiles to reorder them** in the grid.
+- An **SD** chip on a tile while the HD fallback is active; the fallback now lasts 24 hours,
+  also across restarts.
+- Docs: a new [Sound](docs/features/sound.md) guide, a Sound section in
+  [troubleshooting](docs/troubleshooting.md), and updated live view, keyboard shortcuts, privacy
+  and architecture pages. The fake camera can serve an audio track for the sound tests.
+
+### Fixed
+
+- Keyboard shortcuts kept working only while the main window had keyboard focus; after clicking a
+  button that then disappeared (such as *Start* or *Try again*) they could stop. They're now read
+  at app level, and ignored while typing in a field or while Settings or a dialog is open.
+- The night filter row in camera settings wraps when space is tight instead of overflowing.
+- Cloud cameras no longer go black for a moment every minute or two. EZVIZ's servers close the
+  connection between video chunks and the player carries on by itself, but the app also
+  restarted the stream. It now restarts only if the video really stops.
+- Home Cams could crash while quitting ("quit unexpectedly"), because video players were still
+  running as the app shut down. Quitting now stops every player first.
+
 ## [1.0.2] - 2026-12-06
 
 ### Fixed
@@ -87,7 +122,8 @@ First public release.
 - Documentation for every supported brand, features, troubleshooting and privacy.
 - A fake RTSP/ONVIF camera and end-to-end tests that run without real cameras.
 
-[Unreleased]: https://github.com/Dev-Miftah/home-cams/compare/v1.0.2...HEAD
+[Unreleased]: https://github.com/Dev-Miftah/home-cams/compare/v1.0.3...HEAD
+[1.0.3]: https://github.com/Dev-Miftah/home-cams/compare/v1.0.2...v1.0.3
 [1.0.2]: https://github.com/Dev-Miftah/home-cams/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/Dev-Miftah/home-cams/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/Dev-Miftah/home-cams/releases/tag/v1.0.0
