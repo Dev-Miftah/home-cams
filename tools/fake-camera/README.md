@@ -64,7 +64,7 @@ on the same Mac keeps its settings. The id is restored at the end, even if the r
 ## Screenshots
 
 ```bash
-python3 tools/fake-camera/make_screenshots.py [--work DIR] [--out docs/images]
+python3 tools/fake-camera/make_screenshots.py [--work DIR] [--out docs/images] [--device macos|windows|android|ios] [--only grid,full-view]
 ```
 
 See [development](../../docs/development.md#screenshots).

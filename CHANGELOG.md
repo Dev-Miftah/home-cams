@@ -6,7 +6,7 @@ All notable changes to Home Cams are listed here. The format follows
 
 ## [Unreleased]
 
-## [2.0.0] - 2026-12-17
+## [2.0.0] - 2026-12-18
 
 Home Cams now runs on **Windows, Android, iPhone and iPad** as well as the Mac, with every
 feature on every platform.
@@ -40,6 +40,8 @@ feature on every platform.
 - The camera settings card and the top bars rearrange themselves on narrow screens instead of
   overflowing.
 - The end-to-end tests run on macOS, Windows (in CI), the Android emulator and the iOS simulator.
+- Screenshots of the Windows, Android and iPhone apps in the README, made from the same demo
+  cameras as the Mac ones.
 
 ## [1.0.3] - 2026-12-07
 

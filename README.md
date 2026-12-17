@@ -74,6 +74,24 @@ people from swaying leaves, and EZVIZ cloud playback for cameras at another plac
   </tr>
 </table>
 
+### On Windows, Android and iPhone
+
+<p align="center">
+  <img src="docs/images/windows-grid.jpg" alt="Home Cams on Windows: four live cameras in a grid, the backyard one with the night filter on" width="820">
+  <br><em>Windows</em>
+</p>
+
+<table>
+  <tr>
+    <td width="50%" align="center"><img src="docs/images/android-list.jpg" alt="Home Cams on an Android phone: the cameras in a scrolling list, the backyard one with the night filter on" width="270"></td>
+    <td width="50%" align="center"><img src="docs/images/iphone-settings.jpg" alt="Home Cams on an iPhone: full view with the camera's settings in a sheet below" width="270"></td>
+  </tr>
+  <tr>
+    <td align="center">Android: cameras in a list, tap one for full view</td>
+    <td align="center">iPhone: a camera's settings while you watch it</td>
+  </tr>
+</table>
+
 ## Supported cameras
 
 Any camera that streams RTSP should work. These have presets, so you only type the IP address and password:

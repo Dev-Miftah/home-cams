@@ -127,6 +127,25 @@ It downloads four CC0 photos from Wikimedia Commons, turns them into camera stre
 `integration_test/screenshots_test.dart` and writes the JPEGs to `docs/images`. Check every
 picture before committing it.
 
+The other platforms' pictures get the device's name (`windows-grid.jpg`, `android-list.jpg`,
+`iphone-settings.jpg`):
+
+| | How |
+|---|---|
+| Windows | The *Screenshots* workflow takes them on GitHub's Windows machines; download its artifact |
+| Android | `… --device android --device-id emulator-5554` on an emulator with a window and `-gpu host` |
+| iPhone | `… --device ios --device-id <simulator id>` |
+
+The Android emulator's own OpenGL translator turns down mpv's request for a GL context, so run the
+app on ANGLE there first (a real phone doesn't need this):
+
+```bash
+adb shell settings put global angle_gl_driver_selection_pkgs io.github.devmiftah.homecams
+adb shell settings put global angle_gl_driver_selection_values angle
+```
+
+The iOS simulator has no OpenGL in mpv, so its pictures show night vision without the filter.
+
 ## Code style
 
 - `dart format` with a line width of 120 (set in `analysis_options.yaml`). CI checks it.
