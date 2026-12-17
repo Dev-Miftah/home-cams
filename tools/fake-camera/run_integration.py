@@ -36,6 +36,8 @@ def use_test_bundle_id():
 
 
 def main():
+    # Flutter prints UTF-8 (…, ›, ✓); a Windows console would choke on it.
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('streams')
     ap.add_argument('--expect-person', action='store_true')
@@ -86,7 +88,8 @@ def main():
 
 
 def run_tests(cmd, camera, start):
-    proc = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    proc = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
+                            encoding='utf-8', errors='replace')
 
     def later(delay, fn):
         threading.Timer(delay, fn).start()

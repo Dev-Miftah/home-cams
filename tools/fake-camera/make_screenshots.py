@@ -80,6 +80,8 @@ def to_jpeg(src, dest):
 
 
 def main():
+    # Flutter prints UTF-8 (…, ›, ✓); a Windows console would choke on it.
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--work', help='folder for photos and streams (default: a temporary folder)')
     ap.add_argument('--out', default=os.path.join(ROOT, 'docs', 'images'))
@@ -107,7 +109,8 @@ def main():
         cmd = ['flutter', 'test', 'integration_test/screenshots_test.dart', '-d', args.device_id or args.device,
                '--dart-define=SHOTS=true', f'--dart-define=DEMO_URL=rtsp://{host}:{PORT}',
                f'--dart-define=PHONE={str(phone).lower()}']
-        proc = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+        proc = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
+                            encoding='utf-8', errors='replace')
         for line in proc.stdout:
             print(line, end='', flush=True)
             if line.startswith('@@ shot '):

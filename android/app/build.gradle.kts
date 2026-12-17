@@ -6,7 +6,8 @@ plugins {
 
 android {
     namespace = "io.github.devmiftah.homecams"
-    compileSdk = flutter.compileSdkVersion
+    // gal and wakelock_plus need 37; Flutter's default can still be 36 (see ../build.gradle.kts).
+    compileSdk = maxOf(flutter.compileSdkVersion, 37)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
