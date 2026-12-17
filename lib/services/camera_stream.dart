@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
@@ -64,13 +63,13 @@ class CameraStream extends ChangeNotifier {
 
   static EzvizCloud? _noCloud() => null;
 
-  // Apple: software decoding, since in media_kit's mpv build VideoToolbox fails the
-  // first frames of every session (VT -12909, green frames) before mpv falls back
-  // anyway. Android: software too, because a MediaCodec call that never returns
-  // holds mpv's core lock, and media_kit's synchronous property calls then freeze
-  // the Dart thread for good. Windows: the hardware decoder, copied back to memory
-  // so mpv's screenshot-raw (motion, night detection) keeps working.
-  static final _hwdec = Platform.isWindows ? 'auto-copy' : 'no';
+  // Software decoding everywhere; camera streams are light, and every hardware path
+  // failed somewhere. Apple: in media_kit's mpv build VideoToolbox fails the first
+  // frames of every session (VT -12909, green frames). Android: a MediaCodec call
+  // that never returns holds mpv's core lock, and media_kit's synchronous property
+  // calls then freeze the Dart thread for good. Windows: on a PC without a usable
+  // decoder mpv reports the failed probe as an error, read as a dropped stream.
+  static const _hwdec = 'no';
 
   final Player player = Player(
     configuration: const PlayerConfiguration(

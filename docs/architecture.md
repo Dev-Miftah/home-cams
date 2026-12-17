@@ -129,12 +129,14 @@ tools/fake-camera/            fake RTSP/ONVIF camera, stream maker, test and scr
   clears that list. *Find cameras* also reads the serials, so a camera already saved isn't added twice.
 - **mpv properties:** `cache=no`, `cache-on-disk=no`, `rtsp-transport=tcp`, `fflags=+nobuffer`
   (low latency, no disk writes in long sessions).
-- **Decoding:** `hwdec=no` on macOS and iOS: in this mpv build VideoToolbox fails the first frames
-  of each session (VT -12909) before mpv falls back anyway. `hwdec=no` on Android too: a
-  MediaCodec call that never returns holds mpv's core lock, and media_kit calls
-  `mpv_set_property` synchronously on the Dart thread, so one stuck decoder froze the whole app
-  (seen on the emulator). `auto-copy` on Windows. Whatever decodes, frames must reach memory,
-  because motion and IR detection read them with `screenshot-raw`.
+- **Decoding:** `hwdec=no` on every platform; camera streams are light, and every hardware path
+  failed somewhere. macOS and iOS: in this mpv build VideoToolbox fails the first frames of each
+  session (VT -12909) before mpv falls back anyway. Android: a MediaCodec call that never returns
+  holds mpv's core lock, and media_kit calls `mpv_set_property` synchronously on the Dart thread,
+  so one stuck decoder froze the whole app (seen on the emulator). Windows: on a PC without a
+  usable decoder (a VM, a remote session, GitHub's runners) mpv logs the failed probe as an error,
+  which the app read as a dropped stream and reconnected forever. Software decoding also keeps
+  frames in memory, which motion and IR detection read with `screenshot-raw`.
 - **media_kit details:** VideoController finishes setup in a post-frame callback, so CameraStream
   schedules a frame on creation (otherwise `open()` can wait forever). Streams are disposed
   600 ms after removal so fading widgets never touch a disposed player.
