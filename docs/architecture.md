@@ -1,17 +1,20 @@
 # Architecture
 
-Home Cams is a Flutter app for macOS. Video plays through [media_kit](https://github.com/media-kit/media-kit)
-(libmpv + FFmpeg): direct RTSP when a camera is reachable, otherwise EZVIZ Open Platform HLS for
-EZVIZ cameras. A GPU night filter runs as an mpv user shader. Motion detection runs in a Dart
-isolate, with Apple Vision for person checks.
+Home Cams is a Flutter app for macOS, Windows, Android and iOS. Video plays through
+[media_kit](https://github.com/media-kit/media-kit) (libmpv + FFmpeg): direct RTSP when a camera
+is reachable, otherwise EZVIZ Open Platform HLS for EZVIZ cameras. A GPU night filter runs as an
+mpv user shader. Motion detection runs in a Dart isolate; person checks use Apple Vision on macOS
+and iOS, and a bundled EfficientDet-Lite0 model through the TensorFlow Lite C API on Windows and
+Android.
 
 ## Layout
 
 ```
 lib/
-  main.dart                   init MediaKit + window_manager, load AppController, runApp; quitting
-                              (⌘Q or the close button) waits for AppController.shutdown()
-  app.dart                    MaterialApp + native macOS menu bar (PlatformMenuBar)
+  main.dart                   init MediaKit, folders, window (desktop only), load AppController,
+                              runApp; quitting (⌘Q or the close button) waits for
+                              AppController.shutdown(); phones pause/resume on hide/show
+  app.dart                    MaterialApp + native macOS menu bar (PlatformMenuBar, macOS only)
   core/                       pure logic, no Flutter widgets
     camera_brand.dart         CameraBrand presets: default user, RTSP paths, labels, guide link,
                               cloud support; guess() from ONVIF names
@@ -26,9 +29,14 @@ lib/
                               gust/flash rejection, area streak, crossing tracker; preview blobs
     event_picture.dart        JPEG for motion events: Dart port of the night shader + orange box
     picture_check.dart        spots the decoder's flat-grey stand-in for damaged video
+    people.dart               person-check crops (cropAround, cropBgra) and the EfficientDet-Lite0
+                              input/output handling (PersonModel)
     sound.dart                SoundSettings (on/off, sensitivity, save pictures)
     sound_detector.dart       loudness per block + SoundDetector (learned background, margin, cooldown)
   services/
+    platform.dart             PlatformInfo: capability flags (hasWindow, hasMenuBar, isMobile,
+                              supportsMulticast, hasVision…), per-platform words (Finder/File
+                              Explorer, ⌘/Ctrl), Android multicast lock (withMulticast)
     camera_stream.dart        one Player + VideoController per stream: mpv properties, LAN/cloud
                               source choice, watchdog, backoff reconnect, early login diagnosis,
                               night shader, IR sampling, sound tap (cloud audio as PCM), volume
@@ -36,8 +44,9 @@ lib/
     camera_audio.dart         audio-only mpv player per camera: to the speakers, or as 8 kHz PCM
                               through a named pipe for loudness (EZVIZ audio timestamps don't match
                               the video, so the video player never starts the sound)
-    pcm_pipe.dart             named pipe (mkfifo) that mpv's ao=pcm writes 8 kHz PCM into; reads
-                              it in 100 ms blocks of loudness, so nothing is written to disk
+    pcm_pipe.dart             pipe that mpv's ao=pcm writes 8 kHz PCM into, read in 100 ms blocks
+                              of loudness so nothing is written to disk: a FIFO (FFI mkfifo) on
+                              macOS, iOS and Android, a Windows named pipe served in an isolate
     sound_service.dart        a SoundDetector per camera with sound detection on: over LAN a
                               CameraAudio listener (only while the grid stream plays), through
                               the cloud the grid stream's own sound (CameraStream.setSoundTap)
@@ -50,28 +59,35 @@ lib/
                               retry, device list, error mapping
     settings_store.dart       SharedPreferencesAsync: cameras.v1 JSON, AppPrefs (incl. cloud keys)
     motion_worker.dart        long-lived isolate running one MotionEngine per camera
-    motion_service.dart       per-camera 4 fps frame loop → worker → Vision check → save
+    motion_service.dart       per-camera 4 fps frame loop → worker → person check → save
                               (5 s gap) → MotionEvent; cleanup by age/size
     motion_store.dart         Pictures/Home Cams/Motion/<camera>/<yyyy-MM-dd>/<HH.mm.ss> <Label>.jpg
-    vision_service.dart       method channel `home_cams/vision` → Apple Vision
-    app_folders.dart          picture folders, real (non-container) paths, Show in Finder and
-                              opening guide links via `home_cams/system`
+    person_detector.dart      PersonDetector: Apple Vision over `home_cams/vision` (macOS, iOS), or
+                              the bundled model in a long-lived isolate (Windows, Android)
+    tflite.dart               minimal FFI binding to the TensorFlow Lite C API
+    app_folders.dart          picture folders per platform, real (non-container) paths on macOS,
+                              Show in Finder / File Explorer, opening links
     snapshot_service.dart     captures the on-screen video (RepaintBoundary at native width) → JPEG
+                              in Pictures (desktop) or the photo library (phones, via gal)
+    window_frame.dart         Windows: saves and restores the window frame
   state/
     app_controller.dart       ChangeNotifier: cameras (add/remove/reorder/update, stop/start),
                               grid streams, focus HD stream, HD detection streams, HD fallback,
                               full-view sound, sound detection, prefs, camera search, shutdown
   ui/
     theme.dart                dark theme + AppColors
-    home_screen.dart          toolbar, N-camera 16:9 grid (gridLayout), welcome screen,
-                              keyboard shortcuts, full-screen state
+    home_screen.dart          toolbar, N-camera 16:9 grid (gridLayout) or a phone list under
+                              600 dp, welcome screen, keyboard shortcuts, full-screen state,
+                              Android Back, immersive system bars
     camera_setup.dart         brand picker, add-camera flow, Find cameras dialog (ONVIF + scan),
                               ONVIF login → cameraFromOnvif()
-    camera_tile.dart          grid tile + shared CameraVideo widget
+    camera_tile.dart          grid tile (hover actions, or a ⋮ sheet on touch) + shared CameraVideo
     focus_view.dart           full view: SD underlay → HD fade-in, auto-hiding controls, stats,
-                              zone overlay + edit bar
+                              zone overlay + edit bar; on narrow touch screens a compact bar with
+                              a ⋮ menu, tap/swipe gestures and the settings panel as a sheet
     zone_layer.dart           draws/edits zones over the picture (outside the snapshot boundary)
-    events_screen.dart        motion pictures by day, camera filter, viewer, delete
+    events_screen.dart        motion pictures by day, camera filter, viewer, delete; share and
+                              save to the photo library on phones
     settings_screen.dart      cameras card (find/add), EZVIZ cloud card, app card (storage), guides,
                               shortcuts
     camera_settings.dart      one camera's settings card (brand, stop/start, login, night, HD,
@@ -80,8 +96,13 @@ lib/
 macos/Runner/
   MainFlutterWindow.swift     window frame autosave; PersonDetector (Vision) and SystemActions
                               (reveal folder, open https link) method channels
+ios/Runner/AppDelegate.swift  PersonDetector (Vision) method channel
+android/app/src/main/kotlin/…/MainActivity.kt
+                              `home_cams/system`: Wi-Fi multicast lock, send to background
+windows/CMakeLists.txt        downloads and checks the TensorFlow Lite C DLL, bundles it
+assets/models/                efficientdet_lite0.tflite (Android and Windows builds only)
 test/                         unit tests (no network, no camera)
-integration_test/             end-to-end tests on macOS against tools/fake-camera
+integration_test/             end-to-end tests on any platform against tools/fake-camera
 tools/fake-camera/            fake RTSP/ONVIF camera, stream maker, test and screenshot runners
 ```
 
@@ -107,8 +128,13 @@ tools/fake-camera/            fake RTSP/ONVIF camera, stream maker, test and scr
   (`CameraFinder.loginKey`) and not sent there again for 30 minutes; a search the user starts
   clears that list. *Find cameras* also reads the serials, so a camera already saved isn't added twice.
 - **mpv properties:** `cache=no`, `cache-on-disk=no`, `rtsp-transport=tcp`, `fflags=+nobuffer`
-  (low latency, no disk writes in long sessions). `hwdec=no`: in this mpv build VideoToolbox
-  fails the first frames of each session (VT -12909) before mpv falls back anyway.
+  (low latency, no disk writes in long sessions).
+- **Decoding:** `hwdec=no` on macOS and iOS: in this mpv build VideoToolbox fails the first frames
+  of each session (VT -12909) before mpv falls back anyway. `hwdec=no` on Android too: a
+  MediaCodec call that never returns holds mpv's core lock, and media_kit calls
+  `mpv_set_property` synchronously on the Dart thread, so one stuck decoder froze the whole app
+  (seen on the emulator). `auto-copy` on Windows. Whatever decodes, frames must reach memory,
+  because motion and IR detection read them with `screenshot-raw`.
 - **media_kit details:** VideoController finishes setup in a post-frame callback, so CameraStream
   schedules a frame on creation (otherwise `open()` can wait forever). Streams are disposed
   600 ms after removal so fading widgets never touch a disposed player.
@@ -151,8 +177,15 @@ tools/fake-camera/            fake RTSP/ONVIF camera, stream maker, test and scr
   straightness ≥ 0.6, plus a 2 s warm-up per zone.
 - Measured on synthetic heavy flicker (15% of pixels ±45 every frame): Low/Medium/High give
   0/1/7 false crossings per 6400 frames, and a 5 px head is caught 40/40.
-- The Vision check (`VNDetectHumanRectanglesRequest`, upper body) runs on a crop around the
-  motion (at least 22% of the frame).
+- The person check runs on a crop around the motion (at least 22% of the frame):
+  - macOS and iOS: Apple Vision (`VNDetectHumanRectanglesRequest`, upper body).
+  - Windows and Android: EfficientDet-Lite0 (COCO, uint8 320×320, 4.6 MB, Apache-2.0) through
+    the TensorFlow Lite C API over FFI, in its own isolate. A person is COCO class 0 with a score
+    of at least 0.3. Android loads `libtensorflowlite_jni.so` from Google's LiteRT AAR (it exports
+    the C API); Windows bundles `tensorflowlite_c.dll`, downloaded by CMake with a fixed SHA-256.
+    The model asset is declared for those two platforms only, so the Apple builds don't carry it.
+    The flutter_litert plugin was not used because it would add about 40 MB of libraries to the
+    Apple builds, which don't need them.
 - While editing zones, full view shows the detector's own stream so the red preview boxes line up.
 
 ### Sound
@@ -178,6 +211,22 @@ tools/fake-camera/            fake RTSP/ONVIF camera, stream maker, test and scr
   down crashes (its core thread calls a `NativeCallable` whose isolate is gone). Quitting goes
   through `AppLifecycleListener.onExitRequested`, which disposes every player first; the window's
   close button is routed to the same path with `setPreventClose`.
+
+### Platforms
+
+- `PlatformInfo` (`services/platform.dart`) holds every platform difference the UI cares about;
+  widgets ask it for capabilities (`hasWindow`, `isMobile`…) instead of checking `Platform.isX`.
+- **Phones** pause every stream when the app is hidden (`AppLifecycleListener.onHide`) and reopen
+  them on `onShow`: the OS freezes background apps, and an mpv player frozen mid-stream comes
+  back stale. Tiles show *Paused*.
+- **Multicast:** Android drops multicast on Wi-Fi unless the app holds a `MulticastLock`, taken
+  only around ONVIF and SADP discovery. iOS needs a paid entitlement for multicast, so discovery
+  there uses the port scan only.
+- **Folders:** macOS and Windows use `Pictures/Home Cams`. Phones keep motion pictures in app
+  storage (iOS Documents, visible in Files) and save snapshots to the photo library.
+- **Windows:** the window frame is saved in preferences (`window_frame.dart`) and restored only if
+  it still overlaps a display. Sound pipes are named pipes, since Windows has no FIFOs. The
+  binary is `HomeCams.exe`; release zips also carry the Visual C++ runtime DLLs.
 
 ### macOS
 

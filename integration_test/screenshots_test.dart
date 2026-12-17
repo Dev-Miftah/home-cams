@@ -29,6 +29,8 @@ import 'package:window_manager/window_manager.dart';
 const _shots = bool.fromEnvironment('SHOTS');
 const _base = String.fromEnvironment('DEMO_URL', defaultValue: 'rtsp://127.0.0.1:18555');
 const _windowSize = Size(1280, 800);
+// Phone shots (make_screenshots.py --device android): the touch layout, captured at 2x.
+const _phone = bool.fromEnvironment('PHONE');
 
 class _MemoryStore extends SettingsStore {
   _MemoryStore(this._cameras);
@@ -71,7 +73,7 @@ final _root = GlobalKey();
 
 Future<void> _shot(String name) async {
   final boundary = _root.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-  final image = await boundary.toImage();
+  final image = await boundary.toImage(pixelRatio: _phone ? 2 : 1);
   final png = (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
   final file = File('${Directory.systemTemp.path}/shot_$name.png');
   await file.writeAsBytes(png);
@@ -80,8 +82,10 @@ Future<void> _shot(String name) async {
 }
 
 Future<AppController> _start(WidgetTester tester, List<CameraConfig> cameras) async {
-  await windowManager.ensureInitialized();
-  await windowManager.setSize(_windowSize);
+  if (!_phone) {
+    await windowManager.ensureInitialized();
+    await windowManager.setSize(_windowSize);
+  }
   final app = AppController(_MemoryStore(cameras), MotionStore(await Directory.systemTemp.createTemp('hc_shots')));
   await app.init();
   await tester.pumpWidget(
@@ -117,7 +121,7 @@ void main() {
   MediaKit.ensureInitialized();
 
   testWidgets('welcome screen and brand picker', (tester) async {
-    if (!_shots) return;
+    if (!_shots || _phone) return;
     final app = await _start(tester, []);
     await _shot('welcome');
     await tester.tap(find.text('Add a camera'));
@@ -129,7 +133,7 @@ void main() {
   });
 
   testWidgets('settings', (tester) async {
-    if (!_shots) return;
+    if (!_shots || _phone) return;
     // No passwords: these cameras are never contacted, they only fill the form.
     final app = await _start(tester, [
       CameraConfig.create(CameraBrand.hikvision, 'Front Door').copyWith(host: '192.168.1.64'),
@@ -143,7 +147,7 @@ void main() {
   });
 
   testWidgets('live demo cameras', (tester) async {
-    if (!_shots) return;
+    if (!_shots || _phone) return;
     final app = await _start(tester, [
       _demo('drive', 'Driveway', 'driveway'),
       _demo('porch', 'Front Porch', 'porch'),
@@ -193,6 +197,47 @@ void main() {
     await _settle(tester, 2000);
     await _shot('motion-zones');
 
+    app.closeFocus();
+    await _settle(tester, 300);
+    await _stop(app);
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
+  testWidgets('phone', (tester) async {
+    if (!_shots || !_phone) return;
+    final app = await _start(tester, [
+      _demo('drive', 'Driveway', 'driveway'),
+      _demo('porch', 'Front Porch', 'porch'),
+      _demo('yard', 'Backyard', 'backyard'),
+      _demo('street', 'Street', 'street'),
+    ]);
+    await _waitFor(
+      () => app.cameras.take(3).every((c) => app.gridStream(c.id).isLive),
+      const Duration(seconds: 40),
+      'first cameras live',
+    );
+    // Nice to have in the picture, but an emulator can be too slow to spot night vision in time.
+    try {
+      await _waitFor(() => app.gridStream('yard').nightActive, const Duration(seconds: 20), 'night filter on Backyard');
+    } on TestFailure {
+      // ignore: avoid_print
+      print('night filter not on yet');
+    }
+    await _settle(tester, 2500);
+    await _shot('phone-list');
+
+    app.openFocus('porch');
+    await _waitFor(() => app.focusStream?.isLive ?? false, const Duration(seconds: 25), 'full view');
+    // Past the 3 s auto-hide, so the tap brings the controls back rather than hiding them.
+    await _settle(tester, 3500);
+    await tester.tapAt(tester.getCenter(find.byType(MaterialApp)));
+    await _settle(tester, 600);
+    await _shot('phone-full-view');
+
+    app.toggleCameraPanel();
+    await _settle(tester, 1200);
+    await _shot('phone-settings');
+
+    app.toggleCameraPanel();
     app.closeFocus();
     await _settle(tester, 300);
     await _stop(app);

@@ -1,7 +1,7 @@
 # Night filter
 
 At night most cameras switch to infrared and send a black & white picture that looks grey, hazy
-and soft. The night filter cleans that picture up on your Mac's GPU, without switching on the
+and soft. The night filter cleans that picture up on your device's GPU, without switching on the
 camera's lights.
 
 ![Night vision picture: left half without the filter, right half with Strong](../images/night-filter.jpg)

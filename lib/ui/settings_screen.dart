@@ -60,8 +60,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
               final cams = app.cameras;
               final showCloud = app.prefs.cloudReady || cams.any((c) => c.brand.cloud);
               // A plain scroll view (not a lazy list) so a camera card can be scrolled into view.
+              final side = MediaQuery.sizeOf(context).width < 600 ? 10.0 : 24.0;
               return SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(24, 8, 24, 40),
+                padding: EdgeInsets.fromLTRB(side, 8, side, 40 + MediaQuery.paddingOf(context).bottom),
                 child: Center(
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 760),
@@ -82,7 +83,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         if (showCloud) _CloudCard(app: app),
                         _AppCard(app: app),
                         const _GuidesCard(),
-                        const _ShortcutsCard(),
+                        if (!PlatformInfo.isMobile) const _ShortcutsCard(),
                       ],
                     ),
                   ),

@@ -26,7 +26,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   FlutterWindow window(project);
   Win32Window::Point origin(10, 10);
-  Win32Window::Size size(1280, 720);
+  // First launch: two 16:9 cameras side by side, like on macOS; after that the
+  // app restores the last size and position (lib/services/window_frame.dart).
+  Win32Window::Size size(1280, 480);
   if (!window.Create(L"Home Cams", origin, size)) {
     return EXIT_FAILURE;
   }

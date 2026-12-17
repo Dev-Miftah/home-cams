@@ -30,9 +30,10 @@ void main() {
   late math.Random rnd;
   late MotionEngine engine;
   var t = 0.0;
+  var step = 0.25; // 4 frames per second, like the app
 
   List<MotionHit> feed(GrayFrame f, List<MotionZone> zones, [MotionSensitivity s = MotionSensitivity.medium]) {
-    t += 0.25; // 4 frames per second, like the app
+    t += step;
     return engine.process(f, zones, s, t);
   }
 
@@ -40,6 +41,7 @@ void main() {
     rnd = math.Random(7);
     engine = MotionEngine();
     t = 0;
+    step = 0.25;
   });
 
   test('a still, noisy night scene never triggers', () {
@@ -191,6 +193,34 @@ void main() {
       hits.addAll(feed(leafy([(x, 11, 6)]), [_strip]));
     }
     expect(hits.where((h) => h.kind == ZoneKind.crossing), isNotEmpty);
+  });
+
+  // A slow phone may only get ~1.5 frames a second through the loop.
+  test('on a slow device a walker still crosses the strip', () {
+    step = 0.7;
+    for (var i = 0; i < 8; i++) {
+      feed(_scene(rnd), [_strip]);
+    }
+    final hits = <MotionHit>[];
+    // The same walking speed as above (60 px/s), so 42 px between frames.
+    for (var x = 5; x < 185; x += 42) {
+      hits.addAll(feed(_scene(rnd, objects: [(x, 12, 5)]), [_strip]));
+    }
+    expect(hits.where((h) => h.kind == ZoneKind.crossing), isNotEmpty);
+  });
+
+  test('on a slow device flickering leaves still never count as a crossing (10 scenes)', () {
+    step = 0.7;
+    final hits = <MotionHit>[];
+    for (var seed = 1; seed <= 10; seed++) {
+      rnd = math.Random(seed * 101);
+      engine = MotionEngine();
+      t = 0;
+      for (var i = 0; i < 160; i++) {
+        hits.addAll(feed(leafy(const []), [_strip]));
+      }
+    }
+    expect(hits, isEmpty);
   });
 
   test('the live preview reports moving objects', () {

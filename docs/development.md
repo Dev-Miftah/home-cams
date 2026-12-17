@@ -2,11 +2,13 @@
 
 ## Requirements
 
-- macOS 12 or later, on Apple Silicon or Intel
-- [Xcode](https://apps.apple.com/app/xcode/id497799835) with its command-line tools, and CocoaPods
-  (`brew install cocoapods`)
-- [Flutter](https://docs.flutter.dev/get-started/install/macos) stable (CI uses 3.47.6)
-- For end-to-end tests: Python 3 and FFmpeg (`brew install ffmpeg`)
+- [Flutter](https://docs.flutter.dev/get-started/install) stable (CI uses 3.47.6)
+- **macOS and iOS builds:** a Mac with [Xcode](https://apps.apple.com/app/xcode/id497799835), its
+  command-line tools, and CocoaPods (`brew install cocoapods`)
+- **Windows builds:** Windows 10 or 11 with Visual Studio 2022 and its *Desktop development with
+  C++* workload
+- **Android builds:** Android Studio (or the command-line tools) with an Android SDK and JDK 17
+- For end-to-end tests: Python 3 and FFmpeg (`brew install ffmpeg`, `choco install ffmpeg`)
 
 ## Build and run
 
@@ -14,14 +16,30 @@
 git clone https://github.com/Dev-Miftah/home-cams.git
 cd home-cams
 flutter pub get
-flutter run -d macos                  # debug build with hot reload
-flutter build macos --release         # build/macos/Build/Products/Release/Home Cams.app
+flutter run -d macos                  # or windows, an Android device id, an iPhone id
 ```
 
-The first build downloads the libmpv frameworks that media_kit uses.
+| Platform | Release build | Output |
+|---|---|---|
+| macOS | `flutter build macos --release` | `build/macos/Build/Products/Release/Home Cams.app` |
+| Windows | `flutter build windows --release` | the folder `build\windows\x64\runner\Release` (`HomeCams.exe` and its DLLs) |
+| Android | `flutter build apk --release` | `build/app/outputs/flutter-apk/app-release.apk` |
+| iOS | from Xcode, see [iPhone and iPad](getting-started.md#iphone-and-ipad) | |
 
-A locally built app is signed ad-hoc ("Sign to Run Locally"). To install it, copy
+The first build downloads the libmpv libraries that media_kit uses; the first Windows build also
+downloads the TensorFlow Lite DLL for the person check (its SHA-256 is checked).
+
+A locally built Mac app is signed ad-hoc ("Sign to Run Locally"). To install it, copy
 `Home Cams.app` into `/Applications`.
+
+### Android signing
+
+Release APKs are signed with the debug key of the machine that builds them
+(`~/.android/debug.keystore`). Android only installs an update signed with the same key as the
+installed app, so the official APKs are always built on the same machine. **Back up that
+keystore**: if it's lost, every user has to uninstall Home Cams (losing their settings) before
+installing the next version. An APK you build yourself is signed with your own key, so it can't
+update the official one, and the other way round.
 
 ## Project layout
 
@@ -39,18 +57,37 @@ flutter test
 
 Unit tests need no network and no camera. They cover camera presets and URL building, settings
 migration, the RTSP digest login, the EZVIZ cloud client (against a scripted fake API), ONVIF
-parsing and the WS-Security digest, the grid layout, the motion engine on synthetic scenes, and
-the picture store.
+parsing and the WS-Security digest, the grid layout, the motion engine on synthetic scenes, the
+picture store, the sound pipe, and the person model's input and output handling.
+
+To also run the person model itself, point `TFLITE_LIB` at a TensorFlow Lite C library for your
+computer (for example `libtensorflowlite_c-mac.dylib` from the
+[flutter_litert](https://github.com/hugocornellier/flutter_litert) releases):
+
+```bash
+TFLITE_LIB=/path/to/libtensorflowlite_c-mac.dylib flutter test test/people_test.dart
+```
 
 ### End-to-end tests with the fake camera
 
 `tools/fake-camera` contains a small RTSP + ONVIF camera written in Python (standard library
-only). The integration tests run the real app on macOS against it:
+only). The integration tests run the real app against it, on macOS by default:
 
 ```bash
 tools/fake-camera/make_streams.sh /tmp/hc_streams            # once: makes test streams with FFmpeg
 python3 tools/fake-camera/run_integration.py /tmp/hc_streams
 ```
+
+Pick another platform with `--device`:
+
+| | Command | The device reaches the camera at |
+|---|---|---|
+| Windows | `python tools/fake-camera/run_integration.py <streams> --device windows` | `127.0.0.1` |
+| Android emulator | `… --device android --device-id emulator-5554` | `10.0.2.2` |
+| iOS simulator | `… --device ios --device-id <simulator id>` | `127.0.0.1` |
+
+ONVIF discovery is skipped on Android and iOS: multicast doesn't cross the emulator's network, and
+iOS only allows it with a paid entitlement. CI runs the Windows suite on every push.
 
 This covers login checks, playback, night detection and the filter, HD, recovery from a frozen
 picture and a dropped connection, the HD fallback, LAN ⇄ cloud switching, motion zones, sound
@@ -109,9 +146,18 @@ picture before committing it.
 2. Commit, then tag and push:
 
    ```bash
-   git tag v1.1.0
-   git push origin v1.1.0
+   git tag v2.1.0
+   git push origin v2.1.0
    ```
 
-3. The **Release** workflow builds the app on GitHub Actions, zips it as `Home-Cams-macOS.zip`,
-   and publishes a GitHub release with the notes from `CHANGELOG.md` and the zip's SHA-256.
+3. The **Release** workflow builds the macOS and Windows apps on GitHub Actions, zips them as
+   `Home-Cams-macOS.zip` and `Home-Cams-Windows.zip`, and publishes a GitHub release with the
+   notes from `CHANGELOG.md` and each zip's SHA-256.
+4. On the machine with the release keystore, build the APK and attach it:
+
+   ```bash
+   flutter build apk --release
+   cp build/app/outputs/flutter-apk/app-release.apk Home-Cams-Android.apk
+   shasum -a 256 Home-Cams-Android.apk > Home-Cams-Android.apk.sha256
+   gh release upload v2.1.0 Home-Cams-Android.apk Home-Cams-Android.apk.sha256
+   ```

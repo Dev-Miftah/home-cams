@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../core/motion.dart';
 import '../core/night_filter.dart';
 import '../services/camera_stream.dart';
+import '../services/platform.dart';
 import '../state/app_controller.dart';
 import 'camera_tile.dart';
 import 'camera_settings.dart';
@@ -56,6 +57,21 @@ class _FocusViewState extends State<FocusView> {
     super.dispose();
   }
 
+  // Touch: a tap shows the controls (they hide again after 3 s) or hides them.
+  void _toggleControls() {
+    if (_controlsVisible && !widget.app.editingZones && !widget.app.cameraPanel) {
+      _hideTimer?.cancel();
+      setState(() => _controlsVisible = false);
+    } else {
+      _poke();
+    }
+  }
+
+  void _onSwipe(DragEndDetails d) {
+    final v = d.primaryVelocity ?? 0;
+    if (v.abs() > 300) widget.app.focusStep(v < 0 ? 1 : -1);
+  }
+
   void _poke() {
     _hideTimer?.cancel();
     if (!_controlsVisible) setState(() => _controlsVisible = true);
@@ -79,11 +95,16 @@ class _FocusViewState extends State<FocusView> {
         final statusSource = (hdLive || grid.isLive) ? shown : (hd ?? grid);
         final editing = app.editingZones;
         if (editing && !_controlsVisible) _controlsVisible = true;
+        final touch = PlatformInfo.isMobile;
+        final compact = touch && MediaQuery.sizeOf(context).width < 900;
         return MouseRegion(
           onHover: (_) => _poke(),
           cursor: _controlsVisible ? MouseCursor.defer : SystemMouseCursors.none,
           child: GestureDetector(
             onDoubleTap: widget.onToggleFullScreen,
+            onTap: touch ? _toggleControls : null,
+            // Swipe to the previous / next camera, except while drawing zones.
+            onHorizontalDragEnd: touch && !editing && app.cameras.length > 1 ? _onSwipe : null,
             child: ColoredBox(
               color: Colors.black,
               child: Stack(
@@ -106,18 +127,31 @@ class _FocusViewState extends State<FocusView> {
                   _fade(
                     Align(
                       alignment: Alignment.topCenter,
-                      child: _ControlBar(
-                        app: app,
-                        stream: statusSource,
-                        hdLive: hdLive,
-                        audioStream: hd,
-                        fullScreen: widget.fullScreen,
-                        onToggleFullScreen: widget.onToggleFullScreen,
-                        onSnapshot: widget.onSnapshot,
+                      child: SafeArea(
+                        bottom: false,
+                        child: compact
+                            ? _CompactControlBar(
+                                app: app,
+                                stream: statusSource,
+                                hdLive: hdLive,
+                                fullScreen: widget.fullScreen,
+                                onToggleFullScreen: widget.onToggleFullScreen,
+                                onSnapshot: widget.onSnapshot,
+                              )
+                            : _ControlBar(
+                                app: app,
+                                stream: statusSource,
+                                hdLive: hdLive,
+                                audioStream: hd,
+                                fullScreen: widget.fullScreen,
+                                onToggleFullScreen: widget.onToggleFullScreen,
+                                onSnapshot: widget.onSnapshot,
+                              ),
                       ),
                     ),
                   ),
-                  if (app.cameras.length > 1 && !editing) ...[
+                  // Phones swipe between cameras instead.
+                  if (app.cameras.length > 1 && !editing && !touch) ...[
                     _fade(
                       Align(
                         alignment: Alignment.centerLeft,
@@ -131,7 +165,15 @@ class _FocusViewState extends State<FocusView> {
                       ),
                     ),
                   ],
-                  if (app.cameraPanel)
+                  if (app.cameraPanel && compact)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      height: MediaQuery.sizeOf(context).height * 0.72,
+                      child: _CameraPanel(app: app, cameraId: widget.cameraId, sheet: true),
+                    )
+                  else if (app.cameraPanel)
                     Positioned(
                       top: _band,
                       right: 0,
@@ -141,11 +183,14 @@ class _FocusViewState extends State<FocusView> {
                   if (editing)
                     Align(
                       alignment: Alignment.bottomCenter,
-                      child: _ZoneEditBar(
-                        app: app,
-                        cameraId: widget.cameraId,
-                        drawKind: _drawKind,
-                        onKind: (k) => setState(() => _drawKind = k),
+                      child: SafeArea(
+                        top: false,
+                        child: _ZoneEditBar(
+                          app: app,
+                          cameraId: widget.cameraId,
+                          drawKind: _drawKind,
+                          onKind: (k) => setState(() => _drawKind = k),
+                        ),
                       ),
                     ),
                 ],
@@ -339,10 +384,189 @@ class _ControlBar extends StatelessWidget {
   }
 }
 
+// Phones: Back, name and status, sound and settings; everything else under ⋮.
+class _CompactControlBar extends StatelessWidget {
+  const _CompactControlBar({
+    required this.app,
+    required this.stream,
+    required this.hdLive,
+    required this.fullScreen,
+    required this.onToggleFullScreen,
+    required this.onSnapshot,
+  });
+
+  final AppController app;
+  final CameraStream stream;
+  final bool hdLive;
+  final bool fullScreen;
+  final VoidCallback onToggleFullScreen;
+  final VoidCallback onSnapshot;
+
+  @override
+  Widget build(BuildContext context) {
+    final cfg = stream.config;
+    final hd = hdLive || app.gridHd(cfg);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(4, 4, 4, 20),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Colors.black.withValues(alpha: 0.72), Colors.transparent],
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              IconButton(
+                tooltip: 'All cameras',
+                onPressed: app.closeFocus,
+                color: AppColors.text,
+                icon: const Icon(Icons.arrow_back_rounded),
+              ),
+              // Name over the status line, so a long name or a MOTION badge can't push the
+              // buttons off a narrow phone.
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      cfg.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: AppColors.text, fontSize: 15, fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 3),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          StatusPill(stream: stream),
+                          const SizedBox(width: 6),
+                          _Badge(label: hd ? 'HD' : 'SD', highlight: hd),
+                          MotionBadge(event: app.eventFor(cfg.id)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              _BarButton(
+                tooltip: app.soundOn ? 'Mute' : 'Sound on',
+                icon: app.soundOn ? Icons.volume_up_rounded : Icons.volume_off_rounded,
+                active: app.soundOn,
+                onPressed: app.toggleSound,
+              ),
+              _BarButton(
+                tooltip: 'Camera settings',
+                icon: Icons.tune_rounded,
+                active: app.cameraPanel,
+                onPressed: app.toggleCameraPanel,
+              ),
+              _MoreMenu(
+                app: app,
+                stream: stream,
+                fullScreen: fullScreen,
+                onToggleFullScreen: onToggleFullScreen,
+                onSnapshot: onSnapshot,
+              ),
+            ],
+          ),
+          if (app.soundOn)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                const Icon(Icons.volume_down_rounded, size: 18, color: AppColors.textDim),
+                _VolumeSlider(key: ValueKey('volume-${cfg.id}'), app: app, cameraId: cfg.id, width: 200),
+                const SizedBox(width: 8),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MoreMenu extends StatelessWidget {
+  const _MoreMenu({
+    required this.app,
+    required this.stream,
+    required this.fullScreen,
+    required this.onToggleFullScreen,
+    required this.onSnapshot,
+  });
+
+  final AppController app;
+  final CameraStream stream;
+  final bool fullScreen;
+  final VoidCallback onToggleFullScreen;
+  final VoidCallback onSnapshot;
+
+  @override
+  Widget build(BuildContext context) {
+    final cfg = stream.config;
+    PopupMenuItem<VoidCallback> item(IconData icon, String label, VoidCallback action, {bool on = false}) =>
+        PopupMenuItem(
+          value: action,
+          child: Row(
+            children: [
+              Icon(icon, size: 20, color: on ? AppColors.accent : AppColors.textDim),
+              const SizedBox(width: 12),
+              Expanded(child: Text(label)),
+              if (on) const Icon(Icons.check_rounded, size: 18, color: AppColors.accent),
+            ],
+          ),
+        );
+    return PopupMenuButton<VoidCallback>(
+      tooltip: 'More',
+      color: AppColors.surfaceHigh,
+      icon: const Icon(Icons.more_vert_rounded, color: AppColors.text),
+      onSelected: (action) => action(),
+      itemBuilder: (_) => [
+        for (final m in NightMode.values)
+          item(
+            Icons.nightlight_round,
+            'Night filter: ${m.label}',
+            () => app.updateCamera(cfg.copyWith(nightMode: m)),
+            on: cfg.nightMode == m,
+          ),
+        const PopupMenuDivider(),
+        for (final p in NightPreset.values)
+          item(
+            Icons.tonality_rounded,
+            'Strength: ${p.label}',
+            () => app.updateCamera(cfg.copyWith(nightPreset: p)),
+            on: cfg.nightPreset == p,
+          ),
+        const PopupMenuDivider(),
+        item(
+          Icons.highlight_alt_rounded,
+          'Motion zones',
+          app.toggleZoneEditing,
+          on: app.editingZones || cfg.motion.enabled,
+        ),
+        item(Icons.photo_camera_outlined, 'Save snapshot', onSnapshot),
+        item(Icons.info_outline_rounded, 'Stream info', app.toggleStats, on: app.showStats),
+        item(
+          fullScreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
+          fullScreen ? 'Exit full screen' : 'Full screen',
+          onToggleFullScreen,
+        ),
+      ],
+    );
+  }
+}
+
 class _VolumeSlider extends StatefulWidget {
-  const _VolumeSlider({super.key, required this.app, required this.cameraId});
+  const _VolumeSlider({super.key, required this.app, required this.cameraId, this.width = 110});
   final AppController app;
   final String cameraId;
+  final double width;
 
   @override
   State<_VolumeSlider> createState() => _VolumeSliderState();
@@ -356,7 +580,7 @@ class _VolumeSliderState extends State<_VolumeSlider> {
     // A fixed height: Slider grows to all the height it's allowed, which stretched the
     // whole top bar to the window's height and pushed it to the middle.
     return SizedBox(
-      width: 110,
+      width: widget.width,
       height: 32,
       child: SliderTheme(
         data: SliderTheme.of(context).copyWith(
@@ -384,23 +608,31 @@ class _VolumeSliderState extends State<_VolumeSlider> {
 
 // This camera's settings beside the picture; changes apply while you watch.
 class _CameraPanel extends StatelessWidget {
-  const _CameraPanel({required this.app, required this.cameraId});
+  const _CameraPanel({required this.app, required this.cameraId, this.sheet = false});
   final AppController app;
   final String cameraId;
+  final bool sheet; // phones: a sheet over the lower part of the screen
 
   @override
   Widget build(BuildContext context) {
     final cams = app.cameras;
     final index = cams.indexWhere((c) => c.id == cameraId);
     if (index < 0) return const SizedBox.shrink();
-    final width = math.min(560.0, MediaQuery.sizeOf(context).width * 0.5);
+    final width = sheet ? null : math.min(560.0, MediaQuery.sizeOf(context).width * 0.5);
     return Container(
       width: width,
-      decoration: const BoxDecoration(
-        color: AppColors.background,
-        border: Border(left: BorderSide(color: AppColors.border)),
-        boxShadow: [BoxShadow(color: Colors.black54, blurRadius: 24)],
-      ),
+      decoration: sheet
+          ? const BoxDecoration(
+              color: AppColors.background,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+              border: Border(top: BorderSide(color: AppColors.border)),
+              boxShadow: [BoxShadow(color: Colors.black54, blurRadius: 24)],
+            )
+          : const BoxDecoration(
+              color: AppColors.background,
+              border: Border(left: BorderSide(color: AppColors.border)),
+              boxShadow: [BoxShadow(color: Colors.black54, blurRadius: 24)],
+            ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -425,7 +657,7 @@ class _CameraPanel extends StatelessWidget {
           ),
           Expanded(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+              padding: EdgeInsets.fromLTRB(12, 0, 12, 24 + (sheet ? MediaQuery.paddingOf(context).bottom : 0)),
               child: CameraSettingsCard(
                 key: ValueKey('panel-$cameraId'),
                 app: app,

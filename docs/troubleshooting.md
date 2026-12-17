@@ -7,16 +7,19 @@ stream path without starting the video, and tells you which one is wrong.
 
 ### "Camera not reachable" / stuck on *Connecting…*
 
-The Mac can't reach the camera's address.
+Your device can't reach the camera's address.
 
 - Check the **IP address**. Your router's device list, or the brand's app, shows the camera's
   current address. Addresses can change after a power cut; give the camera a fixed address in
   the router (*DHCP reservation*).
-- Is the Mac on the **same network** as the camera? Guest Wi-Fi, a separate VLAN, or "client
+- Is the device on the **same network** as the camera? Guest Wi-Fi, a separate VLAN, or "client
   isolation" on a mesh system keep devices apart.
-- Did you allow **local network** access? **System Settings → Privacy & Security → Local
-  Network → Home Cams** must be on.
-- A **VPN** on the Mac can route local addresses away. Try with the VPN off, or allow LAN access
+- Did you allow **local network** access? On a Mac: **System Settings → Privacy & Security →
+  Local Network → Home Cams** must be on. On iPhone and iPad: **Settings → Privacy & Security →
+  Local Network → Home Cams**.
+- On a phone, is it on **Wi-Fi**? With Wi-Fi off it can only reach cameras through EZVIZ cloud
+  or a VPN.
+- A **VPN** on the device can route local addresses away. Try with the VPN off, or allow LAN access
   in its settings.
 - For a camera at another place, see [cameras at another place](features/remote-access.md).
 
@@ -94,7 +97,7 @@ RTSP. Check the HD path under **Advanced**. On Reolink 4K models, use `/h265Prev
 | *Video Encryption is on…* | Turn off Video Encryption for the camera in the EZVIZ app, then **Try again**. |
 | *Camera is offline (EZVIZ cloud)* | The camera has no internet at its place. Check it in the EZVIZ app. |
 | *EZVIZ cloud sent a notice instead of live video…* | EZVIZ couldn't relay this camera's video. If it keeps happening, set the camera's video encoding to H.264 in the EZVIZ app. |
-| *No internet connection to EZVIZ cloud* | The Mac is offline, or a firewall blocks EZVIZ's servers. |
+| *No internet connection to EZVIZ cloud* | The device is offline, or a firewall blocks EZVIZ's servers. |
 
 A pause every few minutes on the cloud is normal: EZVIZ ends relayed streams, and Home Cams
 reconnects.
@@ -104,8 +107,15 @@ reconnects.
 *Find cameras on my network* lists nothing, or not your camera:
 
 - Turn **ONVIF** on in the camera (many ship with it off), or add the camera by hand.
-- Check the Mac and camera are on the same network (see *Camera not reachable* above).
-- Check the **Local Network** permission.
+- Check the device and camera are on the same network (see *Camera not reachable* above).
+- Check the **Local Network** permission (Mac, iPhone, iPad).
+- **Windows:** allow Home Cams through Windows Firewall on private networks (**Windows Security →
+  Firewall & network protection → Allow an app through firewall**), and make sure the Wi-Fi is
+  set to a **Private** network. The firewall blocks the cameras' ONVIF replies otherwise.
+- **iPhone and iPad** only list cameras found by their open ports, not by ONVIF (see
+  [phones and tablets](features/touch.md#finding-cameras)).
+- **Android:** some routers and mesh systems drop the multicast ONVIF uses on Wi-Fi. Add the
+  camera by hand if it doesn't appear.
 
 See [ONVIF discovery](cameras/onvif.md) for login errors when adding.
 
@@ -157,7 +167,7 @@ More in [sound](features/sound.md).
 ## Installing and opening
 
 **"Apple could not verify Home Cams…"** or **"Home Cams can't be opened"**: the app isn't signed
-with a paid Apple Developer ID. See [opening the app](../README.md#opening-an-app-from-outside-the-app-store).
+with a paid Apple Developer ID. See [installing on a Mac](getting-started.md#mac).
 
 **"Home Cams is damaged"**: clear the download quarantine flag:
 
@@ -165,18 +175,34 @@ with a paid Apple Developer ID. See [opening the app](../README.md#opening-an-ap
 xattr -dr com.apple.quarantine "/Applications/Home Cams.app"
 ```
 
+**Windows: "Windows protected your PC"**: SmartScreen warns about apps without a paid code-signing
+certificate. Click **More info → Run anyway**.
+
+**Windows: "VCRUNTIME140.dll was not found"**: a file was left behind when the zip was unpacked.
+Unzip the whole folder again. If it still happens, install the
+[Microsoft Visual C++ Redistributable (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+
+**Android: "App not installed"**: an older Home Cams signed by someone else (for example your own
+build) is installed. Uninstall it first; that also removes its settings.
+
+**iPhone: Home Cams stopped opening after a week**: apps installed with a free Apple ID expire
+after 7 days. Run it from Xcode again.
+
 ## Start over
 
-To reset all settings (cameras, zones, cloud keys), quit Home Cams and delete its settings folder:
+To reset all settings (cameras, zones, cloud keys), quit Home Cams and delete its settings:
 
-```bash
-rm -rf ~/Library/Containers/io.github.devmiftah.homecams
-```
+- **Mac:** in Terminal, `rm -rf ~/Library/Containers/io.github.devmiftah.homecams`
+- **Windows:** delete the folder `%APPDATA%\Dev-Miftah\Home Cams`
+- **Android:** **Settings → Apps → Home Cams → Storage → Clear storage** (this also deletes the
+  motion pictures)
+- **iPhone, iPad:** delete the app and install it again
 
-Your snapshots and motion pictures in `~/Pictures/Home Cams` are kept.
+Snapshots and motion pictures in your Pictures folder or photo library are kept.
 
 ## Still stuck?
 
 Open an [issue](https://github.com/Dev-Miftah/home-cams/issues/new/choose) with your camera
-brand and model, your macOS version and the exact message. Please leave out passwords,
+brand and model, your device and system version (for example macOS 15, Windows 11 or
+Android 14) and the exact message. Please leave out passwords,
 verification codes, serial numbers, cloud keys and pictures of your home.

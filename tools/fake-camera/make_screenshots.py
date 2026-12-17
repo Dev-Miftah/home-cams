@@ -2,12 +2,15 @@
 """Makes the screenshots in docs/images from demo cameras, never real ones.
 
     python3 tools/fake-camera/make_screenshots.py [--work DIR] [--out docs/images]
+    python3 tools/fake-camera/make_screenshots.py --device android --device-id emulator-5554
 
 1. Downloads four CC0 photos from Wikimedia Commons (credited in docs/CREDITS.md).
 2. Turns each into a looping "camera" stream with ffmpeg; the backyard becomes
    a black & white night-vision picture so the night filter shows.
 3. Starts fake_camera.py, runs integration_test/screenshots_test.dart and saves
    the pictures as JPEGs in --out (night-filter.jpg is a before/after split).
+   With --device android it takes the phone pictures (phone-*.jpg) on an
+   emulator instead, and copies them off the device as they're taken.
 
 Needs ffmpeg (brew install ffmpeg). Run it from the project root. Like
 run_integration.py, it builds the app under a separate bundle id while it runs.
@@ -66,6 +69,11 @@ def streams(work):
     print('streams ready')
 
 
+def adb():
+    sdk = os.environ.get('ANDROID_HOME') or os.path.expanduser('~/Library/Android/sdk')
+    return shutil.which('adb') or os.path.join(sdk, 'platform-tools', 'adb')
+
+
 def to_jpeg(src, dest):
     subprocess.run(['sips', '-s', 'format', 'jpeg', '-s', 'formatOptions', '88', src, '--out', dest],
                    check=True, stdout=subprocess.DEVNULL)
@@ -75,7 +83,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--work', help='folder for photos and streams (default: a temporary folder)')
     ap.add_argument('--out', default=os.path.join(ROOT, 'docs', 'images'))
+    ap.add_argument('--device', choices=['macos', 'android'], default='macos')
+    ap.add_argument('--device-id', help='flutter device id (default: the --device name)')
     args = ap.parse_args()
+    phone = args.device == 'android'
     if not shutil.which('ffmpeg'):
         sys.exit('ffmpeg not found: brew install ffmpeg')
 
@@ -88,20 +99,31 @@ def main():
     camera = subprocess.Popen([sys.executable, os.path.join(HERE, 'fake_camera.py'), work, '--port', PORT],
                               stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
     time.sleep(1.5)
-    original = use_test_bundle_id()
+    original = None if phone else use_test_bundle_id()
     shots = {}
     try:
-        cmd = ['flutter', 'test', 'integration_test/screenshots_test.dart', '-d', 'macos',
-               '--dart-define=SHOTS=true', f'--dart-define=DEMO_URL=rtsp://127.0.0.1:{PORT}']
+        # The Android emulator reaches this computer at 10.0.2.2.
+        host = '10.0.2.2' if phone else '127.0.0.1'
+        cmd = ['flutter', 'test', 'integration_test/screenshots_test.dart', '-d', args.device_id or args.device,
+               '--dart-define=SHOTS=true', f'--dart-define=DEMO_URL=rtsp://{host}:{PORT}',
+               f'--dart-define=PHONE={str(phone).lower()}']
         proc = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
         for line in proc.stdout:
             print(line, end='', flush=True)
             if line.startswith('@@ shot '):
                 _, _, name, path = line.strip().split(' ', 3)
+                if phone:
+                    # flutter test uninstalls the app when it ends, so copy each picture now.
+                    local = os.path.join(work, f'shot_{name}.png')
+                    with open(local, 'wb') as f:
+                        subprocess.run([adb(), *(['-s', args.device_id] if args.device_id else []), 'exec-out',
+                                        'run-as', 'io.github.devmiftah.homecams', 'cat', path], stdout=f, check=True)
+                    path = local
                 shots[name] = path
         code = proc.wait()
     finally:
-        open(XCCONFIG, 'w').write(original)
+        if original is not None:
+            open(XCCONFIG, 'w').write(original)
         camera.terminate()
     if code != 0:
         sys.exit(code)

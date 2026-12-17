@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:gal/gal.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../services/app_folders.dart';
 import '../services/platform.dart';
@@ -115,7 +119,12 @@ class _EventsScreenState extends State<EventsScreen> {
               : _events.isEmpty
               ? const _Empty()
               : ListView(
-                  padding: const EdgeInsets.fromLTRB(24, 4, 24, 32),
+                  padding: EdgeInsets.fromLTRB(
+                    _side(context),
+                    4,
+                    _side(context),
+                    32 + MediaQuery.paddingOf(context).bottom,
+                  ),
                   children: [
                     Wrap(
                       spacing: 8,
@@ -137,7 +146,7 @@ class _EventsScreenState extends State<EventsScreen> {
                         Text(
                           '${totalMb.toStringAsFixed(totalMb < 10 ? 1 : 0)} MB · kept ${prefs.motionKeepDays} days '
                           '(max ${prefs.motionMaxMb >= 1024 ? '${prefs.motionMaxMb ~/ 1024} GB' : '${prefs.motionMaxMb} MB'}) · '
-                          '${AppFolders.shown(AppFolders.motion)}',
+                          '${PlatformInfo.isMobile ? AppFolders.motionLabel : AppFolders.shown(AppFolders.motion)}',
                           style: const TextStyle(color: AppColors.textDim, fontSize: 12),
                         ),
                       ],
@@ -154,7 +163,12 @@ class _EventsScreenState extends State<EventsScreen> {
                         spacing: 10,
                         runSpacing: 10,
                         children: [
-                          for (final e in day) _Thumb(event: e, onTap: () => _openViewer(shown, shown.indexOf(e))),
+                          for (final e in day)
+                            _Thumb(
+                              event: e,
+                              width: _thumbWidth(context),
+                              onTap: () => _openViewer(shown, shown.indexOf(e)),
+                            ),
                         ],
                       ),
                     ],
@@ -172,6 +186,14 @@ class _EventsScreenState extends State<EventsScreen> {
       builder: (_) => _Viewer(events: list, index: index, store: _store),
     );
     await _load();
+  }
+
+  static double _side(BuildContext context) => MediaQuery.sizeOf(context).width < 600 ? 12 : 24;
+
+  // Two pictures per row on a phone, otherwise a fixed size.
+  static double _thumbWidth(BuildContext context) {
+    final w = MediaQuery.sizeOf(context).width;
+    return w < 600 ? ((w - _side(context) * 2 - 10) / 2).floorToDouble() : 256;
   }
 
   static List<List<SavedEvent>> _byDay(List<SavedEvent> events) {
@@ -202,8 +224,9 @@ String _time(DateTime t) {
 }
 
 class _Thumb extends StatelessWidget {
-  const _Thumb({required this.event, required this.onTap});
+  const _Thumb({required this.event, required this.width, required this.onTap});
   final SavedEvent event;
+  final double width;
   final VoidCallback onTap;
 
   @override
@@ -215,8 +238,8 @@ class _Thumb extends StatelessWidget {
         child: ClipRRect(
           borderRadius: BorderRadius.circular(10),
           child: SizedBox(
-            width: 256,
-            height: 144,
+            width: width,
+            height: width * 9 / 16,
             child: Stack(
               fit: StackFit.expand,
               children: [
@@ -303,6 +326,41 @@ class _ViewerState extends State<_Viewer> {
     setState(() => _i = (_i + d).clamp(0, _events.length - 1));
   }
 
+  Future<void> _share() async {
+    final e = _events[_i];
+    final box = context.findRenderObject() as RenderBox?;
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [XFile(e.file.path, mimeType: 'image/jpeg')],
+        sharePositionOrigin: box == null ? null : box.localToGlobal(Offset.zero) & box.size,
+      ),
+    );
+  }
+
+  // Shown inside the viewer: a snack bar would sit behind its dark backdrop.
+  String? _note;
+  Timer? _noteTimer;
+
+  Future<void> _saveToGallery() async {
+    String done;
+    try {
+      await Gal.putImage(_events[_i].file.path, album: 'Home Cams');
+      done = 'Saved to ${AppFolders.snapshotsLabel}';
+    } on GalException catch (e) {
+      done = 'Could not save: ${e.type.message}';
+    }
+    if (!mounted) return;
+    setState(() => _note = done);
+    _noteTimer?.cancel();
+    _noteTimer = Timer(const Duration(seconds: 2), () => mounted ? setState(() => _note = null) : null);
+  }
+
+  @override
+  void dispose() {
+    _noteTimer?.cancel();
+    super.dispose();
+  }
+
   Future<void> _delete() async {
     await widget.store.delete(_events[_i]);
     setState(() {
@@ -330,9 +388,18 @@ class _ViewerState extends State<_Viewer> {
           child: Stack(
             children: [
               Positioned.fill(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(70, 64, 70, 24),
-                  child: Image.file(e.file, fit: BoxFit.contain, gaplessPlayback: true),
+                child: GestureDetector(
+                  // Phones: swipe to the newer / older picture.
+                  onHorizontalDragEnd: (d) {
+                    final v = d.primaryVelocity ?? 0;
+                    if (v.abs() > 300) _step(v < 0 ? 1 : -1);
+                  },
+                  child: Padding(
+                    padding: PlatformInfo.isMobile
+                        ? const EdgeInsets.fromLTRB(4, 64, 4, 24)
+                        : const EdgeInsets.fromLTRB(70, 64, 70, 24),
+                    child: Image.file(e.file, fit: BoxFit.contain, gaplessPlayback: true),
+                  ),
                 ),
               ),
               Positioned(
@@ -343,13 +410,29 @@ class _ViewerState extends State<_Viewer> {
                   children: [
                     _LabelChip(label: e.label),
                     const SizedBox(width: 10),
-                    Text(
-                      '${e.camera} · ${_time(e.time)} · ${_i + 1} of ${_events.length}',
-                      style: const TextStyle(color: AppColors.text, fontSize: 14),
+                    Expanded(
+                      child: Text(
+                        '${e.camera} · ${_time(e.time)} · ${_i + 1} of ${_events.length}',
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: AppColors.text, fontSize: 14),
+                      ),
                     ),
-                    const Spacer(),
+                    if (PlatformInfo.isMobile) ...[
+                      IconButton(
+                        tooltip: 'Share',
+                        onPressed: _share,
+                        color: AppColors.text,
+                        icon: const Icon(Icons.share_outlined),
+                      ),
+                      IconButton(
+                        tooltip: 'Save to ${PlatformInfo.isIOS ? 'Photos' : 'Gallery'}',
+                        onPressed: _saveToGallery,
+                        color: AppColors.text,
+                        icon: const Icon(Icons.download_rounded),
+                      ),
+                    ],
                     IconButton(
-                      tooltip: 'Delete (⌫)',
+                      tooltip: PlatformInfo.isMobile ? 'Delete' : 'Delete (⌫)',
                       onPressed: _delete,
                       color: AppColors.text,
                       icon: const Icon(Icons.delete_outline_rounded),
@@ -363,6 +446,16 @@ class _ViewerState extends State<_Viewer> {
                   ],
                 ),
               ),
+              if (_note != null)
+                Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Container(
+                    margin: const EdgeInsets.all(28),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(color: AppColors.surfaceHigh, borderRadius: BorderRadius.circular(10)),
+                    child: Text(_note!, style: const TextStyle(color: AppColors.text)),
+                  ),
+                ),
               if (_i > 0)
                 Align(
                   alignment: Alignment.centerLeft,
@@ -414,7 +507,9 @@ class _Empty extends StatelessWidget {
           ),
           SizedBox(height: 4),
           Text(
-            'Open a camera and press Z to draw a zone. When something moves in it, a picture is saved here.',
+            'Open a camera and draw a motion zone (Z, or ⋮ › Motion zones on a phone). '
+            'When something moves in it, a picture is saved here.',
+            textAlign: TextAlign.center,
             style: TextStyle(color: AppColors.textDim, fontSize: 12.5),
           ),
         ],

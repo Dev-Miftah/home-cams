@@ -33,35 +33,47 @@ class SettingsCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(14),
           side: const BorderSide(color: AppColors.border),
         ),
-        child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+        child: LayoutBuilder(
+          builder: (context, box) {
+            // Phones: buttons go under the title instead of beside it.
+            final narrow = box.maxWidth < 520;
+            final heading = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(color: AppColors.text, fontSize: 15, fontWeight: FontWeight.w600),
+                ),
+                if (subtitle != null) ...[
+                  const SizedBox(height: 3),
+                  Text(subtitle!, style: const TextStyle(color: AppColors.textDim, fontSize: 12.5)),
+                ],
+              ],
+            );
+            return Padding(
+              padding: EdgeInsets.all(narrow ? 14 : 18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                  if (narrow) ...[
+                    heading,
+                    if (trailing != null) ...[
+                      const SizedBox(height: 10),
+                      SingleChildScrollView(scrollDirection: Axis.horizontal, child: trailing),
+                    ],
+                  ] else
+                    Row(
                       children: [
-                        Text(
-                          title,
-                          style: const TextStyle(color: AppColors.text, fontSize: 15, fontWeight: FontWeight.w600),
-                        ),
-                        if (subtitle != null) ...[
-                          const SizedBox(height: 3),
-                          Text(subtitle!, style: const TextStyle(color: AppColors.textDim, fontSize: 12.5)),
-                        ],
+                        Expanded(child: heading),
+                        ?trailing,
                       ],
                     ),
-                  ),
-                  ?trailing,
+                  const SizedBox(height: 14),
+                  ...children,
                 ],
               ),
-              const SizedBox(height: 14),
-              ...children,
-            ],
-          ),
+            );
+          },
         ),
       ),
     );
@@ -456,39 +468,58 @@ class _CameraSettingsCardState extends State<CameraSettingsCard> {
           ),
         ],
         const SizedBox(height: 8),
-        Row(
-          children: [
-            OutlinedButton.icon(
+        LayoutBuilder(
+          builder: (context, box) {
+            final note = _testNote != null
+                ? ResultLine(ok: _testNote!.$1, text: _testNote!.$2)
+                : _testResult == null
+                ? null
+                : ResultLine(
+                    ok: _testResult == ProbeStatus.ok ? true : (_testResult == ProbeStatus.rtspOff ? null : false),
+                    text: _testResult == ProbeStatus.unreachable && !_draft.hasLocal
+                        ? (b.usesUrls ? 'Enter the stream address first.' : 'Enter the IP address and password first.')
+                        : _testResult!.messageFor(b),
+                  );
+            final wide = box.maxWidth >= 460;
+            final test = OutlinedButton.icon(
               onPressed: _testing ? null : _test,
               icon: _testing
                   ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 1.8))
                   : const Icon(Icons.network_check_rounded, size: 18),
               label: const Text('Test connection'),
-            ),
-            const SizedBox(width: 4),
-            TextButton.icon(
-              onPressed: () => AppFolders.openUrl(b.guideUrl),
-              icon: const Icon(Icons.menu_book_outlined, size: 16),
-              label: const Text('Setup guide'),
-            ),
-            const SizedBox(width: 8),
-            if (_testNote != null)
-              Expanded(
-                child: ResultLine(ok: _testNote!.$1, text: _testNote!.$2),
-              )
-            else if (_testResult != null)
-              Expanded(
-                child: ResultLine(
-                  ok: _testResult == ProbeStatus.ok ? true : (_testResult == ProbeStatus.rtspOff ? null : false),
-                  text: _testResult == ProbeStatus.unreachable && !_draft.hasLocal
-                      ? (b.usesUrls ? 'Enter the stream address first.' : 'Enter the IP address and password first.')
-                      : _testResult!.messageFor(b),
-                ),
-              )
-            else
-              const Spacer(),
-            FilledButton(onPressed: _dirty ? _save : null, child: const Text('Save')),
-          ],
+            );
+            final guide = wide
+                ? TextButton.icon(
+                    onPressed: () => AppFolders.openUrl(b.guideUrl),
+                    icon: const Icon(Icons.menu_book_outlined, size: 16),
+                    label: const Text('Setup guide'),
+                  )
+                : IconButton(
+                    tooltip: 'Setup guide',
+                    onPressed: () => AppFolders.openUrl(b.guideUrl),
+                    icon: const Icon(Icons.menu_book_outlined, size: 18),
+                  );
+            final save = FilledButton(onPressed: _dirty ? _save : null, child: const Text('Save'));
+            if (wide) {
+              return Row(
+                children: [
+                  test,
+                  const SizedBox(width: 4),
+                  guide,
+                  const SizedBox(width: 8),
+                  if (note != null) Expanded(child: note) else const Spacer(),
+                  save,
+                ],
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(children: [test, guide, const Spacer(), save]),
+                if (note != null) Padding(padding: const EdgeInsets.only(top: 6), child: note),
+              ],
+            );
+          },
         ),
         const Divider(height: 28),
         // Wraps onto two lines in the narrow full-view panel.
@@ -497,13 +528,19 @@ class _CameraSettingsCardState extends State<CameraSettingsCard> {
           runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
+            Wrap(
+              spacing: 12,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                const Icon(Icons.nightlight_round, size: 16, color: AppColors.night),
-                const SizedBox(width: 8),
-                const Text('Night filter', style: TextStyle(color: AppColors.text, fontSize: 13)),
-                const SizedBox(width: 12),
+                const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.nightlight_round, size: 16, color: AppColors.night),
+                    SizedBox(width: 8),
+                    Text('Night filter', style: TextStyle(color: AppColors.text, fontSize: 13)),
+                  ],
+                ),
                 SegmentedButton<NightMode>(
                   showSelectedIcon: false,
                   segments: [for (final m in NightMode.values) ButtonSegment(value: m, label: Text(m.label))],
@@ -512,11 +549,12 @@ class _CameraSettingsCardState extends State<CameraSettingsCard> {
                 ),
               ],
             ),
-            Row(
-              mainAxisSize: MainAxisSize.min,
+            Wrap(
+              spacing: 12,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 const Text('Strength', style: TextStyle(color: AppColors.text, fontSize: 13)),
-                const SizedBox(width: 12),
                 SegmentedButton<NightPreset>(
                   showSelectedIcon: false,
                   segments: [for (final p in NightPreset.values) ButtonSegment(value: p, label: Text(p.label))],

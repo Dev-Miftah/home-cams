@@ -82,12 +82,16 @@ Home Cams watches every stream and fixes problems by itself:
 
 Press `R` to reconnect by hand.
 
-## Window and Mac
+## Window and screen
 
-- **Keep window on top** (`T`, or the pin button): handy as a small monitor in a corner.
-- **Keep Mac awake while open** (Settings → App): stops the display from sleeping while Home
-  Cams is open.
-- **Full screen** (`F` or `⌃⌘F`).
-- The **View** menu lists every camera with `⌘1`…`⌘9`, plus **All Cameras** (`⌘0`).
+- **Keep window on top** (`T`, or the pin button; Mac and Windows): handy as a small monitor in a
+  corner. On Windows the window also reopens where you left it.
+- **Keep Mac awake while open** (Settings → App; *Keep the screen on while open* on phones): stops
+  the display from sleeping while Home Cams is open.
+- **Full screen** (`F`, or `⌃⌘F` on a Mac).
+- On a Mac the **View** menu lists every camera with `⌘1`…`⌘9`, plus **All Cameras** (`⌘0`).
+
+On phones and tablets, see [phones and tablets](touch.md) for taps, swipes and what happens in
+the background.
 
 See all [keyboard shortcuts](keyboard-shortcuts.md).

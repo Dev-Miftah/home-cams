@@ -1,6 +1,8 @@
 name: Release
 
-# Push a tag like v1.2.0 to build the app and publish a GitHub release with it.
+# Push a tag like v1.2.0 to build the macOS and Windows apps and publish a GitHub
+# release with them. The Android APK is attached afterwards from the maintainer's
+# Mac (see docs/development.md), so every version is signed with the same key.
 on:
   push:
     tags: ['v*']
@@ -9,8 +11,8 @@ permissions:
   contents: write
 
 jobs:
-  release:
-    name: Build and publish
+  macos:
+    name: Build macOS
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
@@ -42,6 +44,60 @@ jobs:
           shasum -a 256 Home-Cams-macOS.zip > Home-Cams-macOS.zip.sha256
           cat Home-Cams-macOS.zip.sha256
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: Home-Cams-macOS.zip*
+
+  windows:
+    name: Build Windows
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.47.6
+          cache: true
+
+      - name: Build
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          flutter build windows --release --build-name "$VERSION" --build-number "$GITHUB_RUN_NUMBER"
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $out = "Home Cams"
+          Copy-Item -Recurse build/windows/x64/runner/Release $out
+          # App-local Visual C++ runtime, so a fresh Windows needs no redistributable install.
+          foreach ($dll in "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll") {
+            Copy-Item "$env:WINDIR\System32\$dll" $out
+          }
+          Compress-Archive -Path $out -DestinationPath Home-Cams-Windows.zip
+          $hash = (Get-FileHash Home-Cams-Windows.zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  Home-Cams-Windows.zip" | Out-File -Encoding ascii -NoNewline Home-Cams-Windows.zip.sha256
+          Get-Content Home-Cams-Windows.zip.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: Home-Cams-Windows.zip*
+
+  publish:
+    name: Publish
+    needs: [macos, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+
       - name: Release notes
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
@@ -51,17 +107,26 @@ jobs:
             /^\[[^]]+\]: http/ { next }
             found
           ' CHANGELOG.md > notes.md
-          SHA=$(cut -d' ' -f1 Home-Cams-macOS.zip.sha256)
+          MAC=$(cut -d' ' -f1 Home-Cams-macOS.zip.sha256)
+          WIN=$(cut -d' ' -f1 Home-Cams-Windows.zip.sha256)
+          DOCS="https://github.com/${GITHUB_REPOSITORY}/blob/main/docs/getting-started.md"
           cat >> notes.md <<EOF
 
           ## Install
 
-          1. Download **Home-Cams-macOS.zip** below, unzip it and drag **Home Cams** into Applications.
-          2. The app isn't signed with an Apple Developer ID. On macOS 15 and later, open it once, then
-             allow it in **System Settings → Privacy & Security → Open Anyway**. On macOS 12–14,
-             right-click it and choose **Open**. [Details](https://github.com/${GITHUB_REPOSITORY}#opening-an-app-from-outside-the-app-store)
+          - **macOS:** download **Home-Cams-macOS.zip**, unzip it and drag **Home Cams** into Applications.
+            The app isn't signed with an Apple Developer ID: on macOS 15 and later, open it once, then allow it
+            in **System Settings → Privacy & Security → Open Anyway**. On macOS 12–14, right-click it and choose **Open**.
+          - **Windows 10 / 11:** download **Home-Cams-Windows.zip**, unzip it anywhere and run **HomeCams.exe**
+            in the **Home Cams** folder. If SmartScreen warns about an unknown app, choose **More info → Run anyway**.
+          - **Android 7 and later:** download **Home-Cams-Android.apk** on the phone and open it; allow
+            installing apps from your browser or file manager when Android asks.
+          - **iPhone and iPad:** build it from the source with Xcode and a free Apple ID.
 
-          SHA-256 of Home-Cams-macOS.zip: \`$SHA\`
+          Step-by-step instructions for every platform: [Getting started](${DOCS})
+
+          SHA-256 of Home-Cams-macOS.zip: \`$MAC\`
+          SHA-256 of Home-Cams-Windows.zip: \`$WIN\`
           EOF
           cat notes.md
 
@@ -69,5 +134,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" Home-Cams-macOS.zip Home-Cams-macOS.zip.sha256 \
+          gh release create "$GITHUB_REF_NAME" \
+            Home-Cams-macOS.zip Home-Cams-macOS.zip.sha256 Home-Cams-Windows.zip Home-Cams-Windows.zip.sha256 \
             --title "Home Cams ${GITHUB_REF_NAME#v}" --notes-file notes.md

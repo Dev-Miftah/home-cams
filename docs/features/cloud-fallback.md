@@ -1,7 +1,7 @@
 # EZVIZ cloud fallback
 
-For **EZVIZ cameras** only. A camera that isn't on the same network as your Mac, for example at
-another house, plays through EZVIZ's cloud. When the Mac and camera are on the same network again,
+For **EZVIZ cameras** only. A camera that isn't on the same network as your device, for example at
+another house, plays through EZVIZ's cloud. When the device and camera are on the same network again,
 it switches back to the direct stream.
 
 Setup takes about five minutes: see [EZVIZ cloud setup](../cameras/ezviz.md#watch-from-anywhere-ezviz-cloud).
@@ -23,7 +23,7 @@ For each camera, every time a stream starts:
    refused isn't sent to it again for 30 minutes, so a typo can't lock the camera out; fixing the
    code in Settings, or clicking **Search again**, tries at once.
 
-If a direct stream drops because the camera became unreachable (you took the MacBook out of
+If a direct stream drops because the camera became unreachable (you took the laptop or phone out of
 the house, say), Home Cams hops to the cloud after a second.
 
 ## What the cloud is like

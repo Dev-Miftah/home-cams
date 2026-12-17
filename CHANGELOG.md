@@ -6,6 +6,41 @@ All notable changes to Home Cams are listed here. The format follows
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-17
+
+Home Cams now runs on **Windows, Android, iPhone and iPad** as well as the Mac, with every
+feature on every platform.
+
+### Added
+
+- **Windows** app (Windows 10 and 11, 64-bit): the same window, keyboard shortcuts (`Ctrl` where
+  the Mac uses `⌘`), sound, motion and night filter. The window reopens where you left it, and
+  pictures go to `Pictures\Home Cams`. Download `Home-Cams-Windows.zip`.
+- **Android** app (Android 7.0 and later), as `Home-Cams-Android.apk`.
+- **iPhone and iPad** app, built from source with Xcode and a free Apple ID.
+- **Touch layout** for phones and tablets ([guide](docs/features/touch.md)):
+  - On a phone the cameras scroll in a list; touch and hold to reorder, ⋮ for a camera's actions.
+  - Full view: tap for the controls, swipe for the next camera, a compact top bar with a ⋮ menu,
+    the camera's settings as a bottom sheet, and full screen when the phone is turned sideways.
+  - Larger handles for removing motion zones.
+  - Android's Back gesture closes the sheet, then zone drawing, then full view.
+- **Person labels on Windows and Android** from a small bundled model (EfficientDet-Lite0, run with
+  TensorFlow Lite on the device). Macs, iPhones and iPads keep using Apple's Vision.
+- On phones, **snapshots go to the photo library** (album *Home Cams*), and the events viewer can
+  **share** a picture or **save** it to the library.
+- On phones, **every camera pauses in the background** and plays again when you come back.
+- Docs: new [phones and tablets](docs/features/touch.md) guide; install steps for every
+  platform in [getting started](docs/getting-started.md); updated troubleshooting, privacy,
+  architecture and development pages.
+
+### Changed
+
+- Motion tracking adapts to slower devices: when fewer frames a second get through, a person
+  crossing a strip is still followed from frame to frame.
+- The camera settings card and the top bars rearrange themselves on narrow screens instead of
+  overflowing.
+- The end-to-end tests run on macOS, Windows (in CI), the Android emulator and the iOS simulator.
+
 ## [1.0.3] - 2026-12-07
 
 ### Added
@@ -122,7 +157,8 @@ First public release.
 - Documentation for every supported brand, features, troubleshooting and privacy.
 - A fake RTSP/ONVIF camera and end-to-end tests that run without real cameras.
 
-[Unreleased]: https://github.com/Dev-Miftah/home-cams/compare/v1.0.3...HEAD
+[Unreleased]: https://github.com/Dev-Miftah/home-cams/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/Dev-Miftah/home-cams/compare/v1.0.3...v2.0.0
 [1.0.3]: https://github.com/Dev-Miftah/home-cams/compare/v1.0.2...v1.0.3
 [1.0.2]: https://github.com/Dev-Miftah/home-cams/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/Dev-Miftah/home-cams/compare/v1.0.0...v1.0.1

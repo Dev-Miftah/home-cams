@@ -179,7 +179,14 @@ void main() {
         home: Center(
           child: RepaintBoundary(
             key: _screen,
-            child: SizedBox(width: 640, height: 360, child: CameraVideo(stream: grid)),
+            // 16:9 and no wider than the screen: black bars would hide the filter's effect.
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: AspectRatio(
+                aspectRatio: 16 / 9,
+                child: CameraVideo(stream: grid),
+              ),
+            ),
           ),
         ),
       ),
@@ -548,7 +555,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(app.soundOn, isTrue);
     expect(
-      tester.getTopLeft(find.text('All cameras')).dy,
+      tester.getTopLeft(PlatformInfo.isMobile ? find.byTooltip('All cameras') : find.text('All cameras')).dy,
       lessThan(60),
       reason: 'the volume slider must not stretch the top bar down to the middle',
     );
@@ -758,15 +765,15 @@ void main() {
       of: find.ancestor(of: find.text(label), matching: find.byType(Column)).first,
       matching: find.byType(TextField),
     );
-    await tester.enterText(fieldFor('HD stream address'), 'rtsp://127.0.0.1:$_port$_nightMain');
-    await tester.enterText(fieldFor('Grid stream address (optional)'), 'rtsp://127.0.0.1:$_port$_nightSub');
+    await tester.enterText(fieldFor('HD stream address'), 'rtsp://$_host:$_port$_nightMain');
+    await tester.enterText(fieldFor('Grid stream address (optional)'), 'rtsp://$_host:$_port$_nightSub');
     await tester.enterText(fieldFor('Username'), 'admin');
     await tester.enterText(fieldFor('Password'), _code);
     await tester.pump();
     await tester.tap(find.text('Save'));
     await tester.pump(const Duration(milliseconds: 400));
     _mark('ui settings (other camera): ${await _saveWidget(root, 'hc_ui_settings_other.png')}');
-    expect(app.cameras.single.mainUrl, 'rtsp://127.0.0.1:$_port$_nightMain');
+    expect(app.cameras.single.mainUrl, 'rtsp://$_host:$_port$_nightMain');
 
     final id = app.cameras.single.id;
     await _waitFor(() => app.gridStream(id).isLive, const Duration(seconds: 20), 'typed camera live');

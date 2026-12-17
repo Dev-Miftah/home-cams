@@ -14,10 +14,10 @@ and sub.h264.
 A <name>.aac file (ADTS) next to <name>.h264 adds an AAC audio track to that
 stream, sent like cameras do (RTP mpeg4-generic, AAC-hbr).
 
-Send SIGUSR1 to freeze/unfreeze the picture (the connection stays open), to
-test the app's "video froze" recovery.
+Type "pause" (a line on stdin) or send SIGUSR1 to freeze/unfreeze the picture
+(the connection stays open), to test the app's "video froze" recovery.
 """
-import argparse, asyncio, base64, hashlib, os, random, re, signal, socket, struct, time, uuid
+import argparse, asyncio, base64, hashlib, os, random, re, signal, socket, struct, sys, threading, time, uuid
 
 FPS = 15
 REALM = 'IP Camera(FAKE)'
@@ -308,14 +308,17 @@ class Camera:
         sock.bind(('', 3702))
         group = socket.inet_aton('239.255.255.250')
         sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, group + socket.inet_aton('0.0.0.0'))
-        sock.setblocking(False)
-        loop = asyncio.get_running_loop()
 
-        def on_probe():
-            try:
-                data, addr = sock.recvfrom(65535)
-            except BlockingIOError:
-                return
+        # A plain thread: Windows' asyncio loop can't watch UDP sockets with add_reader.
+        def serve():
+            while True:
+                try:
+                    data, addr = sock.recvfrom(65535)
+                except OSError:
+                    return
+                answer(data, addr)
+
+        def answer(data, addr):
             text = data.decode(errors='ignore')
             if 'Probe' not in text or 'ProbeMatches' in text:
                 return
@@ -331,7 +334,7 @@ class Camera:
                      '</d:ProbeMatch></d:ProbeMatches></e:Body></e:Envelope>')
             sock.sendto(reply.encode(), addr)
 
-        loop.add_reader(sock.fileno(), on_probe)
+        threading.Thread(target=serve, daemon=True).start()
         return sock
 
 
@@ -352,7 +355,17 @@ async def main():
     args = ap.parse_args()
 
     cam = Camera(args)
-    asyncio.get_running_loop().add_signal_handler(signal.SIGUSR1, toggle_pause)
+    loop = asyncio.get_running_loop()
+    if hasattr(signal, 'SIGUSR1'):
+        loop.add_signal_handler(signal.SIGUSR1, toggle_pause)
+
+    # Windows has no SIGUSR1: the test runner writes "pause" lines instead.
+    def read_commands():
+        for line in sys.stdin:
+            if line.strip() == 'pause':
+                loop.call_soon_threadsafe(toggle_pause)
+
+    threading.Thread(target=read_commands, daemon=True).start()
     rtsp = await asyncio.start_server(cam.handle_rtsp, '127.0.0.1', args.port)
     servers = [rtsp]
     print(f'RTSP  rtsp://{args.user}:{args.password}@127.0.0.1:{args.port}' + ' paths: ' + ', '.join(sorted(cam.streams)), flush=True)

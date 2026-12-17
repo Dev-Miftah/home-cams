@@ -92,9 +92,9 @@ BEGIN
             VALUE "CompanyName", "Dev-Miftah" "\0"
             VALUE "FileDescription", "Home Cams" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "home_cams" "\0"
+            VALUE "InternalName", "HomeCams" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 Dev-Miftah. MIT License." "\0"
-            VALUE "OriginalFilename", "home_cams.exe" "\0"
+            VALUE "OriginalFilename", "HomeCams.exe" "\0"
             VALUE "ProductName", "Home Cams" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END

@@ -1,7 +1,7 @@
 # Motion detection
 
 Home Cams can watch parts of a camera's picture and save a picture when something moves there.
-It runs on your Mac, so it works with any camera and nothing is sent anywhere.
+It runs on your own computer or phone, so it works with any camera and nothing is sent anywhere.
 
 ![Drawing zones: an Area box over the porches and a Crossing strip along the sidewalk](../images/motion-zones.jpg)
 
@@ -50,7 +50,7 @@ All in **Settings →** camera **→ Motion detection**:
 | Option | |
 |---|---|
 | **Sensitivity** | **Low** ignores small things and catches only clear movement. **Medium** (default) suits most scenes. **High** catches small, far-away movement but also more leaves and bugs. |
-| **Only save when a person is seen** | Uses Apple's built-in person detector (Vision, on your Mac) to check each detection. Pictures and badges appear only when it finds a person; other movement is ignored. |
+| **Only save when a person is seen** | Checks each detection with a person detector that runs on the device: Apple's Vision on a Mac, iPhone and iPad, and a small built-in model (EfficientDet-Lite0) on Windows and Android. Pictures and badges appear only when it finds a person; other movement is ignored. |
 | **High detail (watch the HD stream)** | Watches the HD stream instead of the small one, so small or distant people are easier to catch. Uses more CPU and network. |
 
 Under **Settings → App**:
@@ -88,7 +88,7 @@ home position if it has one), then redraw the zones once.
 
 ## Limits
 
-- It works only while Home Cams is open (with the Mac awake).
+- It works only while Home Cams is open (with the computer awake, or the app on screen on a phone).
 - It isn't a recorder: it saves pictures, not video. Keep your camera's SD card or NVR for that.
 - At night, insects close to the lens can look like large moving objects. Crossing strips and
   **Only save when a person is seen** help.

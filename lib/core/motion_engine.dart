@@ -118,6 +118,10 @@ class MotionEngine {
   final _zones = <String, _ZoneState>{};
   Uint8List? _globalBg;
   int _settleFrames = 0;
+  // Seconds between frames, smoothed. The tracking limits below are tuned for
+  // 4 fps; a slower device stretches them so a walker still forms a track.
+  double _interval = 0.25;
+  double? _lastT;
 
   // What looked like a moving object in the last frame (normalised l, t, r, b),
   // for the live preview while drawing zones.
@@ -147,6 +151,8 @@ class MotionEngine {
   List<MotionHit> process(GrayFrame f, List<MotionZone> zones, MotionSensitivity sensitivity, double t) {
     final active = zones.isEmpty ? const [allZone] : zones;
     lastBlobs = const [];
+    if (_lastT != null && t > _lastT!) _interval = _interval * 0.8 + (t - _lastT!).clamp(0.25, 2.0) * 0.2;
+    _lastT = t;
     if (_lightingChanged(f)) {
       for (final s in _zones.values) {
         s.reset(f);
@@ -303,14 +309,15 @@ class MotionEngine {
     }
 
     // Crossing strip: follow one solid object, not scattered flicker.
-    if (gust || t - s.lastMovingAt > _trackGap) s.track.clear();
+    final slow = math.max(1.0, _interval / 0.3); // the 4 fps loop runs at ~0.3 s a frame
+    if (gust || t - s.lastMovingAt > math.max(_trackGap, 2.5 * _interval)) s.track.clear();
     if (!moving || object.count < significant * _dominantShare) return null;
     final pos = zone.horizontal ? (object.sx / object.count) / w : (object.sy / object.count) / h;
     if (s.track.isNotEmpty) {
       final (lastT, lastPos, lastSize) = s.track.last;
       final ratio = object.count / lastSize;
-      if ((pos - lastPos).abs() > _trackJump ||
-          t - lastT > _trackMaxGap ||
+      if ((pos - lastPos).abs() > _trackJump * math.min(slow, 2.0) ||
+          t - lastT > _trackMaxGap * slow ||
           ratio > _trackSizeRatio ||
           ratio < 1 / _trackSizeRatio) {
         s.track.clear();

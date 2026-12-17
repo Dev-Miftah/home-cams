@@ -1,5 +1,5 @@
 name: home_cams
-description: "Open-source macOS viewer for IP cameras: live RTSP, EZVIZ cloud fallback, night filter and motion zones."
+description: "Open-source IP camera viewer for macOS, Windows, Android and iOS: live RTSP, EZVIZ cloud fallback, night filter and motion zones."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.0.3+6
+version: 2.0.0+7
 
 environment:
   sdk: ^3.13.5
@@ -48,6 +48,7 @@ dependencies:
   gal: ^3.0.2
   share_plus: ^13.3.1
   path_provider: ^2.1.6
+  screen_retriever: ^0.2.2
 dev_dependencies:
   flutter_test:
     sdk: flutter

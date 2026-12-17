@@ -8,6 +8,7 @@ import 'app.dart';
 import 'services/app_folders.dart';
 import 'services/platform.dart';
 import 'services/settings_store.dart';
+import 'services/window_frame.dart';
 import 'state/app_controller.dart';
 
 Future<void> main() async {
@@ -24,6 +25,7 @@ Future<void> main() async {
     // players are stopped before the window goes away.
     await windowManager.setPreventClose(true);
     windowManager.addListener(_QuitOnClose(app));
+    if (PlatformInfo.isWindows) await WindowFrame.restoreAndTrack();
   }
 
   await app.init();

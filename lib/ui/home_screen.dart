@@ -79,9 +79,16 @@ class _HomeScreenState extends State<HomeScreen> with WindowListener {
 
   Future<void> _toggleFullScreen() async {
     if (PlatformInfo.hasWindow) return windowManager.setFullScreen(!_fullScreen);
-    // Phones: hide the status and navigation bars until a swipe from the edge.
-    await SystemChrome.setEnabledSystemUIMode(_fullScreen ? SystemUiMode.edgeToEdge : SystemUiMode.immersiveSticky);
-    if (mounted) setState(() => _fullScreen = !_fullScreen);
+    setState(() => _fullScreen = !_fullScreen);
+  }
+
+  // Phones: the status and navigation bars hide (until a swipe from the edge) in
+  // full screen, and while a camera fills a screen held sideways.
+  bool _barsHidden = false;
+  void _syncSystemBars(bool hide) {
+    if (!PlatformInfo.isMobile || hide == _barsHidden) return;
+    _barsHidden = hide;
+    SystemChrome.setEnabledSystemUIMode(hide ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge);
   }
 
   void _openSettings() => HomeScreen.openSettings(context, app);
@@ -132,6 +139,11 @@ class _HomeScreenState extends State<HomeScreen> with WindowListener {
   KeyEventResult _onKey(KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     final keys = HardwareKeyboard.instance;
+    // macOS opens Settings from its menu bar (⌘,); elsewhere there's no menu bar to do it.
+    if (!PlatformInfo.hasMenuBar && keys.isControlPressed && event.logicalKey == LogicalKeyboardKey.comma) {
+      _openSettings();
+      return KeyEventResult.handled;
+    }
     if (keys.isMetaPressed || keys.isControlPressed || keys.isAltPressed) return KeyEventResult.ignored;
 
     // Typing in a text field (camera name, password in the settings panel) isn't a shortcut.
@@ -230,6 +242,8 @@ class _HomeScreenState extends State<HomeScreen> with WindowListener {
             listenable: app,
             builder: (context, _) {
               final focusedId = app.focusedId;
+              final landscape = MediaQuery.orientationOf(context) == Orientation.landscape;
+              _syncSystemBars(_fullScreen || (focusedId != null && landscape));
               return Stack(
                 fit: StackFit.expand,
                 children: [
@@ -307,20 +321,27 @@ class _Toolbar extends StatelessWidget {
           ),
           const SizedBox(width: 12),
           if (app.scanning)
-            Row(
-              children: [
-                const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.6)),
-                const SizedBox(width: 8),
-                ValueListenableBuilder(
-                  valueListenable: app.scanProgress,
-                  builder: (_, p, _) => Text(
-                    'Looking for cameras… ${(p * 100).round()}%',
-                    style: const TextStyle(color: AppColors.textDim, fontSize: 12),
+            Expanded(
+              child: Row(
+                children: [
+                  const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.6)),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: ValueListenableBuilder(
+                      valueListenable: app.scanProgress,
+                      builder: (_, p, _) => Text(
+                        'Looking for cameras… ${(p * 100).round()}%',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: AppColors.textDim, fontSize: 12),
+                      ),
+                    ),
                   ),
-                ),
-              ],
-            ),
-          const Spacer(),
+                ],
+              ),
+            )
+          else
+            const Spacer(),
           IconButton(
             tooltip: 'Motion events (E)',
             onPressed: onEvents,

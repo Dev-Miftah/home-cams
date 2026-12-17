@@ -17,7 +17,7 @@ the tests run, so a Home Cams you use day to day keeps its own settings and
 window position. The id is restored when the script ends. --device android runs
 on an emulator, which reaches this computer at 10.0.2.2.
 """
-import argparse, os, re, signal, subprocess, sys, threading, time
+import argparse, os, re, subprocess, sys, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -50,7 +50,7 @@ def main():
         cmd = [sys.executable, os.path.join(HERE, 'fake_camera.py'), streams, '--port', port]
         if onvif:
             cmd.append('--onvif')
-        return subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+        return subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT, text=True)
 
     camera = {'main': start(PORT, onvif=True), 'lan': None}
     time.sleep(1.5)
@@ -58,11 +58,14 @@ def main():
         'CAM_HOST': HOSTS[args.device], 'CAM_PORT': PORT, 'CAM_CODE': 'TESTCD',
         'NIGHT_MAIN': '/night_main', 'NIGHT_SUB': '/night_sub',
         'CAM_DAY_MAIN': '/main', 'CAM_DAY_SUB': '/sub',
-        'RECONNECT_TEST': 'true', 'LAN_PORT': LAN_PORT, 'MOTION_PATH': '/motion', 'ONVIF': 'true', 'SOUND_PATH': '/sound',
+        'RECONNECT_TEST': 'true', 'LAN_PORT': LAN_PORT, 'MOTION_PATH': '/motion', 'SOUND_PATH': '/sound',
+        # Multicast doesn't cross the Android emulator's NAT, and iOS needs a paid entitlement for it.
+        'ONVIF': 'false' if args.device in ('android', 'ios') else 'true',
         'EXPECT_PERSON': 'true' if args.expect_person else 'false',
     }
     defines.update(d.split('=', 1) for d in args.define)
-    cmd = ['flutter', 'test', 'integration_test/stream_test.dart', '-d', args.device_id or args.device]
+    flutter = 'flutter.bat' if os.name == 'nt' else 'flutter'
+    cmd = [flutter, 'test', 'integration_test/stream_test.dart', '-d', args.device_id or args.device]
     cmd += [f'--dart-define={k}={v}' for k, v in defines.items()]
     if args.name:
         cmd += ['--plain-name', args.name]
@@ -87,12 +90,18 @@ def run_tests(cmd, camera, start):
     def restart_main():
         camera['main'] = start(PORT, onvif=True)
 
+    # Freezes or unfreezes the picture (a line on its stdin works on every OS).
+    def toggle_freeze():
+        p = camera['main']
+        p.stdin.write('pause\n')
+        p.stdin.flush()
+
     for line in proc.stdout:
         print(line, end='', flush=True)
         if '@@ READY_FOR_FREEZE' in line:
-            os.kill(camera['main'].pid, signal.SIGUSR1)
+            toggle_freeze()
         elif '@@ SAW_RECONNECTING' in line:
-            later(3, lambda: os.kill(camera['main'].pid, signal.SIGUSR1))
+            later(3, toggle_freeze)
         elif '@@ READY_FOR_CUT' in line:
             # A camera that drops the session and is back at once (like an overloaded one).
             camera['main'].terminate()

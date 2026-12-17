@@ -7,9 +7,11 @@ see, including the night filter, at the camera's full HD resolution.
 
 Snapshots go to:
 
-```
-~/Pictures/Home Cams/<camera name> <yyyy-MM-dd> at <HH.mm.ss>.jpg
-```
+| Where | Folder |
+|---|---|
+| Mac | `~/Pictures/Home Cams/<camera name> <yyyy-MM-dd> at <HH.mm.ss>.jpg` |
+| Windows | `%USERPROFILE%\Pictures\Home Cams\` (same file names) |
+| Android, iPhone, iPad | The photo library, in the album **Home Cams** |
 
 ## Motion pictures
 
@@ -20,6 +22,10 @@ around what moved. They're sorted by camera and day:
 ~/Pictures/Home Cams/Motion/<camera name>/<yyyy-MM-dd>/<HH.mm.ss> <Motion, Person or Sound>.jpg
 ```
 
+On Windows the same layout is under `%USERPROFILE%\Pictures\Home Cams\Motion`. On phones the
+pictures stay inside the app (on iPhone and iPad also visible in the Files app, under
+**On My iPhone → Home Cams**); share or save single pictures to the photo library from the viewer.
+
 Old pictures are deleted automatically by the limits in **Settings → App** (7 days and 1 GB by
 default).
 
@@ -29,12 +35,14 @@ Press `E` (or click the gallery button in the toolbar) to browse motion pictures
 
 - pictures grouped by day, newest first
 - a filter by camera at the top
-- click a picture to view it large, and use `←` `→` to step through
+- click a picture to view it large, and use `←` `→` (or swipe) to step through
 - delete a single picture, or **Delete all**
-- **Show in Finder** opens the folder
+- **Show in Finder** (Windows: **Show in File Explorer**) opens the folder
+- on phones, **Share** and **Save to Gallery** in the viewer
 
 ## Folders
 
 **Settings → App** shows the exact folders for motion pictures and snapshots, with a
-**Show in Finder** button for each. Pictures stay in your Pictures folder when you remove a camera
-or delete the app.
+**Show in Finder** (or **File Explorer**) button for each. Pictures stay in your Pictures folder
+when you remove a camera or delete the app. On phones, deleting the app deletes its motion
+pictures; snapshots stay in the photo library.

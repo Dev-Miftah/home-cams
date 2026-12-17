@@ -22,11 +22,17 @@ Home Cams stands on the work of many open-source projects, most of all:
 - [Flutter](https://flutter.dev) and [Dart](https://dart.dev)
 - [media_kit](https://github.com/media-kit/media-kit) by Hitesh Kumar Saini and contributors
 - [mpv](https://mpv.io) and [FFmpeg](https://ffmpeg.org), which do the actual video decoding
-- [window_manager](https://github.com/leanflutter/window_manager), [wakelock_plus](https://github.com/fluttercommunity/wakelock_plus),
+- [window_manager](https://github.com/leanflutter/window_manager), [screen_retriever](https://github.com/leanflutter/screen_retriever),
+  [wakelock_plus](https://github.com/fluttercommunity/wakelock_plus),
   [image](https://github.com/brendan-duncan/image), [xml](https://github.com/renggli/dart-xml),
-  [crypto](https://github.com/dart-lang/core/tree/main/pkgs/crypto) and
-  [shared_preferences](https://github.com/flutter/packages/tree/main/packages/shared_preferences)
-- Apple's Vision framework for person detection
+  [crypto](https://github.com/dart-lang/core/tree/main/pkgs/crypto),
+  [shared_preferences](https://github.com/flutter/packages/tree/main/packages/shared_preferences),
+  [url_launcher, path_provider](https://github.com/flutter/packages),
+  [share_plus](https://github.com/fluttercommunity/plus_plugins) and [gal](https://github.com/natsuk4ze/gal)
+- Apple's Vision framework for person detection on macOS and iOS
+- EfficientDet-Lite0 by the TensorFlow team and
+  [LiteRT](https://github.com/google-ai-edge/LiteRT) for person detection on Android and Windows, with
+  the Windows TensorFlow Lite library from [flutter_litert](https://github.com/hugocornellier/flutter_litert)
 
 Licences are listed in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 

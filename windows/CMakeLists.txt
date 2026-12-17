@@ -2,9 +2,8 @@
 cmake_minimum_required(VERSION 3.14)
 project(home_cams LANGUAGES CXX)
 
-# The name of the executable created for the application. Change this to change
-# the on-disk name of your application.
-set(BINARY_NAME "home_cams")
+# The name of the executable created for the application.
+set(BINARY_NAME "HomeCams")
 
 # Explicitly opt in to modern CMake behaviors to avoid warnings with recent
 # versions of CMake.
@@ -86,6 +85,34 @@ if(PLUGIN_BUNDLED_LIBRARIES)
     DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
     COMPONENT Runtime)
 endif()
+
+# TensorFlow Lite C library for the person check (lib/services/tflite.dart): the
+# Windows build that flutter_litert 4.5.0 ships (Apache-2.0), pinned by its SHA-256.
+set(TFLITE_DLL "${CMAKE_BINARY_DIR}/tensorflowlite_c.dll")
+set(TFLITE_URL "https://github.com/google-ai-edge/flutter_litert/raw/v4.5.0/windows/libtensorflowlite_c-win.dll")
+set(TFLITE_SHA256 "840ab194951607b8fbf7ab349aba49a565cc65773e7f7ad44003dd366ca6ab52")
+if(EXISTS "${TFLITE_DLL}")
+  file(SHA256 "${TFLITE_DLL}" TFLITE_HAVE)
+endif()
+if(NOT TFLITE_HAVE STREQUAL TFLITE_SHA256)
+  foreach(attempt RANGE 1 4)
+    file(DOWNLOAD "${TFLITE_URL}" "${TFLITE_DLL}.part" TLS_VERIFY ON INACTIVITY_TIMEOUT 60 STATUS TFLITE_STATUS)
+    list(GET TFLITE_STATUS 0 TFLITE_CODE)
+    if(TFLITE_CODE EQUAL 0)
+      file(SHA256 "${TFLITE_DLL}.part" TFLITE_GOT)
+      if(TFLITE_GOT STREQUAL TFLITE_SHA256)
+        file(RENAME "${TFLITE_DLL}.part" "${TFLITE_DLL}")
+        break()
+      endif()
+    endif()
+    file(REMOVE "${TFLITE_DLL}.part")
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep 5)
+  endforeach()
+  if(NOT EXISTS "${TFLITE_DLL}")
+    message(FATAL_ERROR "Could not download ${TFLITE_URL}")
+  endif()
+endif()
+install(FILES "${TFLITE_DLL}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}" COMPONENT Runtime)
 
 # Copy the native assets provided by the build.dart from all packages.
 set(NATIVE_ASSETS_DIR "${PROJECT_BUILD_DIR}native_assets/windows/")

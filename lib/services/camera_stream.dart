@@ -66,9 +66,11 @@ class CameraStream extends ChangeNotifier {
 
   // Apple: software decoding, since in media_kit's mpv build VideoToolbox fails the
   // first frames of every session (VT -12909, green frames) before mpv falls back
-  // anyway. Elsewhere the hardware decoder, copied back to memory so mpv's
-  // screenshot-raw (motion, night detection) keeps working.
-  static final _hwdec = Platform.isAndroid ? 'mediacodec-copy' : (Platform.isWindows ? 'auto-copy' : 'no');
+  // anyway. Android: software too, because a MediaCodec call that never returns
+  // holds mpv's core lock, and media_kit's synchronous property calls then freeze
+  // the Dart thread for good. Windows: the hardware decoder, copied back to memory
+  // so mpv's screenshot-raw (motion, night detection) keeps working.
+  static final _hwdec = Platform.isWindows ? 'auto-copy' : 'no';
 
   final Player player = Player(
     configuration: const PlayerConfiguration(
@@ -410,6 +412,9 @@ class CameraStream extends ChangeNotifier {
   void _onError(String error) {
     debugPrint('[${_config.name}${hd ? ' HD' : ''}] $error');
     if (_status == StreamStatus.failed) return;
+    // media_kit seeks to the current position after every Android surface change
+    // (a tile scrolling into view, rotation). A live stream can't seek; nothing broke.
+    if (error.startsWith('Cannot seek') || error.contains('force-seekable')) return;
     // EZVIZ's HLS servers close the connection between chunks every minute or
     // two; mpv reports an error, then fetches the next chunk on a new connection
     // without a gap. Restarting there would only blank the picture, so restart

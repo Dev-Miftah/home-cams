@@ -49,7 +49,7 @@ enum SystemActions {
   }
 }
 
-// On-device person detection for motion events (Dart side: vision_service.dart).
+// On-device person detection for motion events (Dart side: person_detector.dart).
 // Upper-body mode so people seen only from the chest or head up still count.
 enum PersonDetector {
   static func register(messenger: FlutterBinaryMessenger) {
