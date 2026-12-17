@@ -3,14 +3,16 @@
 
     python3 tools/fake-camera/make_screenshots.py [--work DIR] [--out docs/images]
     python3 tools/fake-camera/make_screenshots.py --device android --device-id emulator-5554
+    python3 tools/fake-camera/make_screenshots.py --device windows --only grid,full-view
 
 1. Downloads four CC0 photos from Wikimedia Commons (credited in docs/CREDITS.md).
 2. Turns each into a looping "camera" stream with ffmpeg; the backyard becomes
    a black & white night-vision picture so the night filter shows.
 3. Starts fake_camera.py, runs integration_test/screenshots_test.dart and saves
    the pictures as JPEGs in --out (night-filter.jpg is a before/after split).
-   With --device android it takes the phone pictures (phone-*.jpg) on an
-   emulator instead, and copies them off the device as they're taken.
+   On another --device the pictures get its name (windows-grid.jpg,
+   android-list.jpg, iphone-list.jpg); phones get the phone layout, and their
+   pictures are copied off the device as they're taken.
 
 Needs ffmpeg (brew install ffmpeg). Run it from the project root. Like
 run_integration.py, it builds the app under a separate bundle id while it runs.
@@ -34,6 +36,9 @@ PHOTOS = {
 NIGHT = {'backyard'}
 # Keep the bottom of the street photo: the sidewalk is what the zone screenshot needs.
 BOTTOM = {'street'}
+
+# Pictures from another device get its name, so they sit beside the Mac ones.
+PREFIX = {'macos': '', 'windows': 'windows-', 'android': 'android-', 'ios': 'iphone-'}
 
 ENC = ['-c:v', 'libx264', '-profile:v', 'baseline', '-preset', 'veryfast', '-tune', 'zerolatency', '-g', '15',
        '-r', '15', '-x264-params', 'aud=1:repeat-headers=1', '-bsf:v', 'h264_mp4toannexb', '-f', 'h264']
@@ -75,8 +80,11 @@ def adb():
 
 
 def to_jpeg(src, dest):
-    subprocess.run(['sips', '-s', 'format', 'jpeg', '-s', 'formatOptions', '88', src, '--out', dest],
-                   check=True, stdout=subprocess.DEVNULL)
+    if shutil.which('sips'):
+        cmd = ['sips', '-s', 'format', 'jpeg', '-s', 'formatOptions', '88', src, '--out', dest]
+    else:
+        cmd = ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y', '-i', src, '-q:v', '3', dest]
+    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL)
 
 
 def main():
@@ -85,10 +93,12 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--work', help='folder for photos and streams (default: a temporary folder)')
     ap.add_argument('--out', default=os.path.join(ROOT, 'docs', 'images'))
-    ap.add_argument('--device', choices=['macos', 'android'], default='macos')
+    ap.add_argument('--device', choices=sorted(PREFIX), default='macos')
     ap.add_argument('--device-id', help='flutter device id (default: the --device name)')
+    ap.add_argument('--only', help='comma-separated pictures to keep, e.g. grid,full-view')
     args = ap.parse_args()
-    phone = args.device == 'android'
+    phone = args.device in ('android', 'ios')
+    only = set(args.only.split(',')) if args.only else None
     if not shutil.which('ffmpeg'):
         sys.exit('ffmpeg not found: brew install ffmpeg')
 
@@ -101,13 +111,14 @@ def main():
     camera = subprocess.Popen([sys.executable, os.path.join(HERE, 'fake_camera.py'), work, '--port', PORT],
                               stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
     time.sleep(1.5)
-    original = None if phone else use_test_bundle_id()
+    original = use_test_bundle_id() if args.device == 'macos' else None
     shots = {}
     try:
         # The Android emulator reaches this computer at 10.0.2.2.
-        host = '10.0.2.2' if phone else '127.0.0.1'
+        host = '10.0.2.2' if args.device == 'android' else '127.0.0.1'
+        flutter = 'flutter.bat' if os.name == 'nt' else 'flutter'
         # Expanded, so each picture's marker arrives while the run goes on (see run_integration.py).
-        cmd = ['flutter', 'test', 'integration_test/screenshots_test.dart', '-d', args.device_id or args.device, '-r', 'expanded',
+        cmd = [flutter, 'test', 'integration_test/screenshots_test.dart', '-d', args.device_id or args.device, '-r', 'expanded',
                '--dart-define=SHOTS=true', f'--dart-define=DEMO_URL=rtsp://{host}:{PORT}',
                f'--dart-define=PHONE={str(phone).lower()}']
         proc = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
@@ -116,12 +127,18 @@ def main():
             print(line, end='', flush=True)
             if line.startswith('@@ shot '):
                 _, _, name, path = line.strip().split(' ', 3)
+                name = name.removeprefix('phone-')
+                if only is not None and name not in only:
+                    continue
                 if phone:
                     # flutter test uninstalls the app when it ends, so copy each picture now.
                     local = os.path.join(work, f'shot_{name}.png')
-                    with open(local, 'wb') as f:
-                        subprocess.run([adb(), *(['-s', args.device_id] if args.device_id else []), 'exec-out',
-                                        'run-as', 'io.github.devmiftah.homecams', 'cat', path], stdout=f, check=True)
+                    if args.device == 'ios':
+                        shutil.copy(path, local)  # the simulator's files are on this Mac
+                    else:
+                        with open(local, 'wb') as f:
+                            subprocess.run([adb(), *(['-s', args.device_id] if args.device_id else []), 'exec-out',
+                                            'run-as', 'io.github.devmiftah.homecams', 'cat', path], stdout=f, check=True)
                     path = local
                 shots[name] = path
         code = proc.wait()
@@ -134,14 +151,14 @@ def main():
 
     for name, path in shots.items():
         if not name.startswith('night-'):
-            to_jpeg(path, os.path.join(args.out, f'{name}.jpg'))
+            to_jpeg(path, os.path.join(args.out, f'{PREFIX[args.device]}{name}.jpg'))
     if {'night-off', 'night-on'} <= shots.keys():
         split = os.path.join(work, 'night-filter.png')
         subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y', '-i', shots['night-off'], '-i',
                         shots['night-on'], '-filter_complex',
                         '[0]crop=iw/2:ih:0:0[l];[1]crop=iw/2:ih:iw/2:0,drawbox=x=0:y=0:w=3:h=ih:color=white@0.9:t=fill[r];'
                         '[l][r]hstack', split], check=True)
-        to_jpeg(split, os.path.join(args.out, 'night-filter.jpg'))
+        to_jpeg(split, os.path.join(args.out, f'{PREFIX[args.device]}night-filter.jpg'))
     for path in shots.values():
         os.remove(path)
     if not args.work:
