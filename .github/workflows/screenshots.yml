@@ -72,6 +72,8 @@ jobs:
           target: google_apis
           profile: pixel_7
           disable-animations: true
+          # mpv draws with OpenGL ES 3; the default SwiftShader GPU only offers GLES 2.
+          emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim
           script: python3 tools/fake-camera/make_screenshots.py --device android --device-id emulator-5554 --out shots
 
       - uses: actions/upload-artifact@v4

@@ -20,6 +20,7 @@ import 'package:home_cams/core/camera_config.dart';
 import 'package:home_cams/core/motion.dart';
 import 'package:home_cams/core/night_filter.dart';
 import 'package:home_cams/services/motion_store.dart';
+import 'package:home_cams/services/platform.dart';
 import 'package:home_cams/services/settings_store.dart';
 import 'package:home_cams/state/app_controller.dart';
 import 'package:integration_test/integration_test.dart';
@@ -140,7 +141,7 @@ void main() {
       CameraConfig.create(CameraBrand.reolink, 'Garage').copyWith(host: '192.168.1.70'),
       CameraConfig.create(CameraBrand.tapo, 'Garden').copyWith(host: '192.168.1.80'),
     ]);
-    await tester.tap(find.byTooltip('Settings (⌘,)'));
+    await tester.tap(find.byTooltip('Settings (${PlatformInfo.mod},)'));
     await _settle(tester, 1200);
     await _shot('settings');
     await _stop(app);
