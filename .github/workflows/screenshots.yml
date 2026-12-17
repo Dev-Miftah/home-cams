@@ -1,7 +1,8 @@
 name: Screenshots
 
-# Takes the Windows and Android pictures in docs/images from the demo cameras
-# (make_screenshots.py). Download the artifact, look at every picture, then commit.
+# Takes the Windows pictures in docs/images from the demo cameras (make_screenshots.py);
+# phone pictures come from an emulator or simulator on a Mac. Download the artifact,
+# look at every picture, then commit.
 on:
   workflow_dispatch:
   push:
@@ -35,49 +36,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: windows-screenshots
-          path: shots
-          retention-days: 7
-
-  android:
-    name: Android screenshots
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v5
-
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version: 3.47.6
-          cache: true
-
-      - name: Install FFmpeg
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
-
-      - uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          arch: x86_64
-          target: google_apis
-          profile: pixel_7
-          disable-animations: true
-          # mpv draws with OpenGL ES 3; the default SwiftShader GPU only offers GLES 2.
-          emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim
-          script: python3 tools/fake-camera/make_screenshots.py --device android --device-id emulator-5554 --out shots
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: android-screenshots
           path: shots
           retention-days: 7

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'camera_brand.dart';
 import 'motion.dart';
 import 'night_filter.dart';
@@ -37,7 +39,14 @@ class CameraConfig {
     subPath: brand.subPath,
   );
 
-  static String newId() => 'cam-${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
+  static int _lastId = 0;
+
+  // Windows' clock can return the same microsecond for cameras added together.
+  static String newId() {
+    final t = math.max(DateTime.now().microsecondsSinceEpoch, _lastId + 1);
+    _lastId = t;
+    return 'cam-${t.toRadixString(36)}';
+  }
 
   static const defaultMainPath = '/h264/ch1/main/av_stream';
   static const defaultSubPath = '/h264/ch1/sub/av_stream';
