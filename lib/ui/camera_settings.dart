@@ -323,6 +323,21 @@ class _CameraSettingsCardState extends State<CameraSettingsCard> {
     );
   }
 
+  static const _gap = SizedBox(height: 12);
+
+  String get _hostHint => _brand == CameraBrand.ezviz ? 'Found automatically' : '192.168.1.50';
+
+  // Fields side by side: a width, or null to share what's left.
+  Widget _row(List<(Widget, double?)> fields) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      for (final (i, (w, width)) in fields.indexed) ...[
+        if (i > 0) const SizedBox(width: 12),
+        if (width == null) Expanded(child: w) else SizedBox(width: width, child: w),
+      ],
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     final cfg = widget.config;
@@ -390,83 +405,94 @@ class _CameraSettingsCardState extends State<CameraSettingsCard> {
         ],
       ),
       children: [
-        if (b.usesUrls) ...[
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(width: 200, child: _field('Name', _name)),
-              const SizedBox(width: 12),
-              Expanded(child: _field('HD stream address', _mainUrl, hint: 'rtsp://192.168.1.50:554/stream1')),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: _field('Grid stream address (optional)', _subUrl, hint: 'Smaller stream for the grid')),
-              const SizedBox(width: 12),
-              SizedBox(width: 150, child: user),
-              const SizedBox(width: 12),
-              SizedBox(width: 170, child: password),
-            ],
-          ),
-        ] else ...[
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: _field('Name', _name)),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _field(
-                  'IP address',
-                  _host,
-                  hint: b == CameraBrand.ezviz ? 'Found automatically' : '192.168.1.50',
-                ),
-              ),
-              if (b != CameraBrand.ezviz) ...[const SizedBox(width: 12), Expanded(child: user)],
-              const SizedBox(width: 12),
-              Expanded(child: password),
-            ],
-          ),
-          Theme(
-            data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-            child: ExpansionTile(
-              tilePadding: EdgeInsets.zero,
-              childrenPadding: const EdgeInsets.only(bottom: 8),
-              dense: true,
-              title: const Text('Advanced', style: TextStyle(color: AppColors.textDim, fontSize: 13)),
+        LayoutBuilder(
+          builder: (context, box) {
+            // Same breakpoint as the buttons below: on a phone, fields that sit side by
+            // side on a desktop would be squeezed to a sliver.
+            final narrow = box.maxWidth < 460;
+            final port = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    SizedBox(
-                      width: 90,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const FieldLabel('Port'),
-                          TextField(controller: _port, inputFormatters: [FilteringTextInputFormatter.digitsOnly]),
-                        ],
-                      ),
-                    ),
-                    if (b == CameraBrand.ezviz) ...[const SizedBox(width: 12), SizedBox(width: 120, child: user)],
-                    const SizedBox(width: 12),
-                    Expanded(child: _field('HD stream path', _main)),
-                    const SizedBox(width: 12),
-                    Expanded(child: _field('Grid stream path', _sub)),
-                  ],
-                ),
-                if (b.cloud) ...[
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      SizedBox(width: 222, child: _field('Serial number (for EZVIZ cloud)', _serial, upper: true)),
-                    ],
-                  ),
-                ],
+                const FieldLabel('Port'),
+                TextField(controller: _port, inputFormatters: [FilteringTextInputFormatter.digitsOnly]),
               ],
-            ),
-          ),
-        ],
+            );
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: b.usesUrls
+                  ? [
+                      if (narrow) ...[
+                        _field('Name', _name),
+                        _gap,
+                        _field('HD stream address', _mainUrl, hint: 'rtsp://192.168.1.50:554/stream1'),
+                        _gap,
+                        _field('Grid stream address (optional)', _subUrl, hint: 'Smaller stream for the grid'),
+                        _gap,
+                        _row([(user, null), (password, null)]),
+                      ] else ...[
+                        _row([
+                          (_field('Name', _name), 200),
+                          (_field('HD stream address', _mainUrl, hint: 'rtsp://192.168.1.50:554/stream1'), null),
+                        ]),
+                        _gap,
+                        _row([
+                          (
+                            _field('Grid stream address (optional)', _subUrl, hint: 'Smaller stream for the grid'),
+                            null,
+                          ),
+                          (user, 150),
+                          (password, 170),
+                        ]),
+                      ],
+                    ]
+                  : [
+                      if (narrow) ...[
+                        _row([(_field('Name', _name), null), (_field('IP address', _host, hint: _hostHint), null)]),
+                        _gap,
+                        _row([if (b != CameraBrand.ezviz) (user, null), (password, null)]),
+                      ] else
+                        _row([
+                          (_field('Name', _name), null),
+                          (_field('IP address', _host, hint: _hostHint), null),
+                          if (b != CameraBrand.ezviz) (user, null),
+                          (password, null),
+                        ]),
+                      Theme(
+                        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                        child: ExpansionTile(
+                          tilePadding: EdgeInsets.zero,
+                          childrenPadding: const EdgeInsets.only(bottom: 8),
+                          dense: true,
+                          title: const Text('Advanced', style: TextStyle(color: AppColors.textDim, fontSize: 13)),
+                          children: [
+                            if (narrow) ...[
+                              _row([(port, 90), if (b == CameraBrand.ezviz) (user, null)]),
+                              _gap,
+                              _row([(_field('HD stream path', _main), null), (_field('Grid stream path', _sub), null)]),
+                            ] else
+                              _row([
+                                (port, 90),
+                                if (b == CameraBrand.ezviz) (user, 120),
+                                (_field('HD stream path', _main), null),
+                                (_field('Grid stream path', _sub), null),
+                              ]),
+                            if (b.cloud) ...[
+                              _gap,
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: SizedBox(
+                                  width: 222,
+                                  child: _field('Serial number (for EZVIZ cloud)', _serial, upper: true),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+            );
+          },
+        ),
         const SizedBox(height: 8),
         LayoutBuilder(
           builder: (context, box) {

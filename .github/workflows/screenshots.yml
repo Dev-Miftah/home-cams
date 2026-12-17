@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [v2]
-    paths: [.github/workflows/screenshots.yml]
+    paths: [.github/workflows/screenshots.yml, tools/fake-camera/make_screenshots.py, integration_test/screenshots_test.dart, lib/ui/**]
 
 permissions:
   contents: read
