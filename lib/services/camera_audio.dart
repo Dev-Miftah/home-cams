@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
@@ -55,10 +54,7 @@ class CameraAudio {
           'protocol_whitelist=[${player.platform!.configuration.protocolWhitelist.join(',')}]',
     };
     if (output == AudioOutput.levels) {
-      final pipe = _pipe = await PcmPipe.create(
-        '${Directory.systemTemp.path}/hc_audio_${identityHashCode(this)}.pcm',
-        (db) => onLevel?.call(db),
-      );
+      final pipe = _pipe = await PcmPipe.create('hc_audio_${identityHashCode(this)}', (db) => onLevel?.call(db));
       if (pipe == null || _disposed) {
         debugPrint('[$name] sound: could not create the audio pipe');
         await player.dispose();

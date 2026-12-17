@@ -13,6 +13,9 @@ analyzer:
   exclude:
     - build/**
     - macos/**
+    - ios/**
+    - android/**
+    - windows/**
 
 linter:
   # The lint rules applied to this project can be customized in the

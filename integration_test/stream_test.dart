@@ -20,9 +20,11 @@ import 'package:home_cams/core/ir_detector.dart';
 import 'package:home_cams/core/motion.dart';
 import 'package:home_cams/core/night_filter.dart';
 import 'package:home_cams/core/sound.dart';
+import 'package:home_cams/services/app_folders.dart';
 import 'package:home_cams/services/camera_stream.dart';
 import 'package:home_cams/services/ezviz_cloud.dart';
 import 'package:home_cams/services/motion_store.dart';
+import 'package:home_cams/services/platform.dart';
 import 'package:home_cams/services/rtsp_probe.dart';
 import 'package:home_cams/services/settings_store.dart';
 import 'package:home_cams/services/sound_service.dart';
@@ -57,6 +59,13 @@ const _onvif = bool.fromEnvironment('ONVIF');
 const _motionPath = String.fromEnvironment('MOTION_PATH');
 // A stream with an audio track that has a loud beep every 8 s (fake camera's "sound").
 const _soundPath = String.fromEnvironment('SOUND_PATH');
+
+// Desktops: a known window size. Phones have the screen they have.
+Future<void> _window([Size? size]) async {
+  if (!PlatformInfo.hasWindow) return;
+  await windowManager.ensureInitialized();
+  if (size != null) await windowManager.setSize(size);
+}
 
 Future<void> _waitFor(bool Function() ok, Duration timeout, String what) async {
   final end = DateTime.now().add(timeout);
@@ -139,6 +148,7 @@ void main() {
   // Keep frames flowing like the real app; media_kit finishes setup after a frame.
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
   MediaKit.ensureInitialized();
+  setUpAll(AppFolders.init);
 
   final night = CameraConfig(
     id: 'night',
@@ -251,8 +261,7 @@ void main() {
   }, timeout: const Timeout(Duration(minutes: 6)));
 
   testWidgets('full app: grid, full view, snapshot, settings', (tester) async {
-    await windowManager.ensureInitialized();
-    await windowManager.setSize(const Size(1280, 780));
+    await _window(const Size(1280, 780));
     final app = AppController(
       _MemoryStore([
         CameraConfig(
@@ -302,32 +311,46 @@ void main() {
     await tester.pump();
     _mark('ui focus: ${await _saveWidget(root, 'hc_ui_focus.png')}');
 
-    final pictures = Directory('${Platform.environment['HOME']}/Pictures/Home Cams');
-    final before = pictures.existsSync() ? pictures.listSync().map((e) => e.path).toSet() : <String>{};
-    await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
-    File? shot;
-    await _waitFor(
-      () {
-        if (!pictures.existsSync()) return false;
-        final fresh = pictures.listSync().whereType<File>().where((f) => !before.contains(f.path));
-        if (fresh.isEmpty || fresh.first.lengthSync() == 0) return false;
-        shot = fresh.first;
-        return true;
-      },
-      const Duration(seconds: 10),
-      'snapshot file',
-    );
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    final decoded = img.decodeJpg(shot!.readAsBytesSync())!;
-    _mark('snapshot: ${shot!.path} ${decoded.width}x${decoded.height}');
-    expect(decoded.width, greaterThanOrEqualTo(1200), reason: 'snapshot should be native HD width');
-    shot!.deleteSync(); // a test picture; don't leave it in the user's Pictures folder
+    if (PlatformInfo.isMobile) {
+      // Phones put snapshots in the Gallery / Photos, outside the app's reach.
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
+      await _waitFor(
+        () {
+          tester.binding.scheduleFrame();
+          return find.textContaining('Snapshot saved to').evaluate().isNotEmpty;
+        },
+        const Duration(seconds: 10),
+        'snapshot saved',
+      );
+      _mark('snapshot: saved to the gallery');
+    } else {
+      final pictures = Directory(AppFolders.snapshots);
+      final before = pictures.existsSync() ? pictures.listSync().map((e) => e.path).toSet() : <String>{};
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
+      File? shot;
+      await _waitFor(
+        () {
+          if (!pictures.existsSync()) return false;
+          final fresh = pictures.listSync().whereType<File>().where((f) => !before.contains(f.path));
+          if (fresh.isEmpty || fresh.first.lengthSync() == 0) return false;
+          shot = fresh.first;
+          return true;
+        },
+        const Duration(seconds: 10),
+        'snapshot file',
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      final decoded = img.decodeJpg(shot!.readAsBytesSync())!;
+      _mark('snapshot: ${shot!.path} ${decoded.width}x${decoded.height}');
+      expect(decoded.width, greaterThanOrEqualTo(1200), reason: 'snapshot should be native HD width');
+      shot!.deleteSync(); // a test picture; don't leave it in the user's Pictures folder
+    }
 
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await _waitFor(() => app.focusedId == null, const Duration(seconds: 3), 'back to grid');
     await tester.pump(const Duration(milliseconds: 300));
 
-    await tester.tap(find.byTooltip('Settings (⌘,)'));
+    await tester.tap(find.byTooltip('Settings (${PlatformInfo.mod},)'));
     await Future<void>.delayed(const Duration(milliseconds: 800));
     await tester.pump();
     _mark('ui settings: ${await _saveWidget(root, 'hc_ui_settings.png')}');
@@ -338,7 +361,7 @@ void main() {
 
   testWidgets('HD grid falls back to the small stream when the camera keeps dropping it', (tester) async {
     if (!_reconnect) return;
-    await windowManager.ensureInitialized();
+    await _window();
     final app = AppController(
       _MemoryStore([
         CameraConfig(
@@ -381,7 +404,7 @@ void main() {
 
   testWidgets('sound detection: a loud sound shows SOUND and saves a picture', (tester) async {
     if (_soundPath.isEmpty) return;
-    await windowManager.ensureInitialized();
+    await _window();
     final pictures = await Directory.systemTemp.createTemp('hc_sound');
     final app = AppController(
       _MemoryStore([
@@ -480,8 +503,7 @@ void main() {
 
   testWidgets('stop and start a camera; full-view settings panel and sound', (tester) async {
     if (_soundPath.isEmpty) return;
-    await windowManager.ensureInitialized();
-    await windowManager.setSize(const Size(1400, 820));
+    await _window(const Size(1400, 820));
     final app = AppController(
       _MemoryStore([
         CameraConfig(
@@ -644,8 +666,7 @@ void main() {
 
   testWidgets('motion zone: people crossing are saved and labelled', (tester) async {
     if (_motionPath.isEmpty) return;
-    await windowManager.ensureInitialized();
-    await windowManager.setSize(const Size(1280, 780));
+    await _window(const Size(1280, 780));
     final pictures = await Directory.systemTemp.createTemp('hc_motion');
     final app = AppController(
       _MemoryStore([
@@ -713,8 +734,7 @@ void main() {
 
   testWidgets('first run: welcome screen, add an "Other" camera by address, it plays', (tester) async {
     if (_host.isEmpty) return;
-    await windowManager.ensureInitialized();
-    await windowManager.setSize(const Size(1280, 780));
+    await _window(const Size(1280, 780));
     final app = AppController(_MemoryStore([]), MotionStore(await Directory.systemTemp.createTemp('hc_first')));
     await app.init();
     final root = GlobalKey();
@@ -757,8 +777,7 @@ void main() {
 
   testWidgets('find cameras: the ONVIF camera is discovered, logged in and added', (tester) async {
     if (!_onvif) return;
-    await windowManager.ensureInitialized();
-    await windowManager.setSize(const Size(1280, 780));
+    await _window(const Size(1280, 780));
     final app = AppController(_MemoryStore([]), MotionStore(await Directory.systemTemp.createTemp('hc_find')));
     await app.init();
     final root = GlobalKey();

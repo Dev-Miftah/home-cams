@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'platform.dart';
+
 class DiscoveredCamera {
   const DiscoveredCamera({required this.ip, required this.serial, this.model = ''});
   final String ip;
@@ -20,6 +22,11 @@ abstract final class EzvizDiscovery {
   static const _port = 37020;
 
   static Future<List<DiscoveredCamera>> probe({Duration timeout = const Duration(seconds: 3)}) async {
+    if (!PlatformInfo.supportsMulticast) return const [];
+    return PlatformInfo.withMulticast(() => _probe(timeout));
+  }
+
+  static Future<List<DiscoveredCamera>> _probe(Duration timeout) async {
     final RawDatagramSocket socket;
     try {
       socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);

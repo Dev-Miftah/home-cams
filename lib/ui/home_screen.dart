@@ -3,6 +3,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../services/platform.dart';
 import '../services/snapshot_service.dart';
 import '../state/app_controller.dart';
 import 'camera_setup.dart';
@@ -55,14 +56,16 @@ class _HomeScreenState extends State<HomeScreen> with WindowListener {
   @override
   void initState() {
     super.initState();
-    windowManager.addListener(this);
     HardwareKeyboard.instance.addHandler(_onHardwareKey);
-    windowManager.isFullScreen().then((v) => mounted ? setState(() => _fullScreen = v) : null);
+    if (PlatformInfo.hasWindow) {
+      windowManager.addListener(this);
+      windowManager.isFullScreen().then((v) => mounted ? setState(() => _fullScreen = v) : null);
+    }
   }
 
   @override
   void dispose() {
-    windowManager.removeListener(this);
+    if (PlatformInfo.hasWindow) windowManager.removeListener(this);
     HardwareKeyboard.instance.removeHandler(_onHardwareKey);
     _focusNode.dispose();
     super.dispose();
@@ -74,7 +77,12 @@ class _HomeScreenState extends State<HomeScreen> with WindowListener {
   @override
   void onWindowLeaveFullScreen() => setState(() => _fullScreen = false);
 
-  Future<void> _toggleFullScreen() => windowManager.setFullScreen(!_fullScreen);
+  Future<void> _toggleFullScreen() async {
+    if (PlatformInfo.hasWindow) return windowManager.setFullScreen(!_fullScreen);
+    // Phones: hide the status and navigation bars until a swipe from the edge.
+    await SystemChrome.setEnabledSystemUIMode(_fullScreen ? SystemUiMode.edgeToEdge : SystemUiMode.immersiveSticky);
+    if (mounted) setState(() => _fullScreen = !_fullScreen);
+  }
 
   void _openSettings() => HomeScreen.openSettings(context, app);
 
@@ -193,54 +201,76 @@ class _HomeScreenState extends State<HomeScreen> with WindowListener {
     return KeyEventResult.handled;
   }
 
+  // Android's back button and gesture: step back like Esc; from the grid the app
+  // goes to the background (and pauses) instead of ending mid-stream.
+  void _onBack() {
+    if (app.cameraPanel) {
+      app.toggleCameraPanel();
+    } else if (app.editingZones) {
+      app.toggleZoneEditing();
+    } else if (app.focusedId != null) {
+      app.closeFocus();
+    } else {
+      const MethodChannel('home_cams/system').invokeMethod<bool>('background');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Focus(
-      focusNode: _focusNode,
-      autofocus: true,
-      child: Scaffold(
-        body: ListenableBuilder(
-          listenable: app,
-          builder: (context, _) {
-            final focusedId = app.focusedId;
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                Offstage(
-                  offstage: focusedId != null,
-                  child: Column(
-                    children: [
-                      _Toolbar(
-                        app: app,
-                        fullScreen: _fullScreen,
-                        onToggleFullScreen: _toggleFullScreen,
-                        onSettings: _openSettings,
-                        onEvents: _openEvents,
+    return PopScope(
+      canPop: !PlatformInfo.isAndroid,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _onBack();
+      },
+      child: Focus(
+        focusNode: _focusNode,
+        autofocus: true,
+        child: Scaffold(
+          body: ListenableBuilder(
+            listenable: app,
+            builder: (context, _) {
+              final focusedId = app.focusedId;
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  Offstage(
+                    offstage: focusedId != null,
+                    child: SafeArea(
+                      child: Column(
+                        children: [
+                          _Toolbar(
+                            app: app,
+                            fullScreen: _fullScreen,
+                            onToggleFullScreen: _toggleFullScreen,
+                            onSettings: _openSettings,
+                            onEvents: _openEvents,
+                          ),
+                          Expanded(
+                            child: _Grid(app: app, onSettings: _openSettings),
+                          ),
+                        ],
                       ),
-                      Expanded(
-                        child: _Grid(app: app, onSettings: _openSettings),
-                      ),
-                    ],
+                    ),
                   ),
-                ),
-                AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 200),
-                  child: focusedId == null
-                      ? const SizedBox.shrink()
-                      : FocusView(
-                          key: ValueKey(focusedId),
-                          app: app,
-                          cameraId: focusedId,
-                          fullScreen: _fullScreen,
-                          onToggleFullScreen: _toggleFullScreen,
-                          onSnapshot: _snapshot,
-                          onSettings: _openSettings,
-                          captureKey: _videoKey(focusedId),
-                        ),
-                ),
-              ],
-            );
-          },
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 200),
+                    child: focusedId == null
+                        ? const SizedBox.shrink()
+                        : FocusView(
+                            key: ValueKey(focusedId),
+                            app: app,
+                            cameraId: focusedId,
+                            fullScreen: _fullScreen,
+                            onToggleFullScreen: _toggleFullScreen,
+                            onSnapshot: _snapshot,
+                            onSettings: _openSettings,
+                            captureKey: _videoKey(focusedId),
+                          ),
+                  ),
+                ],
+              );
+            },
+          ),
         ),
       ),
     );
@@ -303,12 +333,13 @@ class _Toolbar extends StatelessWidget {
             icon: const Icon(Icons.nightlight_round, size: 19),
             color: AppColors.textDim,
           ),
-          IconButton(
-            tooltip: pinned ? 'Stop keeping on top (T)' : 'Keep window on top (T)',
-            onPressed: app.toggleAlwaysOnTop,
-            icon: Icon(pinned ? Icons.push_pin : Icons.push_pin_outlined, size: 19),
-            color: pinned ? AppColors.accent : AppColors.textDim,
-          ),
+          if (PlatformInfo.hasWindow)
+            IconButton(
+              tooltip: pinned ? 'Stop keeping on top (T)' : 'Keep window on top (T)',
+              onPressed: app.toggleAlwaysOnTop,
+              icon: Icon(pinned ? Icons.push_pin : Icons.push_pin_outlined, size: 19),
+              color: pinned ? AppColors.accent : AppColors.textDim,
+            ),
           IconButton(
             tooltip: fullScreen ? 'Exit full screen (F)' : 'Full screen (F)',
             onPressed: onToggleFullScreen,
@@ -316,7 +347,7 @@ class _Toolbar extends StatelessWidget {
             color: AppColors.textDim,
           ),
           IconButton(
-            tooltip: 'Settings (⌘,)',
+            tooltip: 'Settings (${PlatformInfo.mod},)',
             onPressed: onSettings,
             icon: const Icon(Icons.settings_outlined, size: 19),
             color: AppColors.textDim,
@@ -341,6 +372,7 @@ class _Grid extends StatelessWidget {
     if (cams.isEmpty) return _Welcome(app: app);
     return LayoutBuilder(
       builder: (context, box) {
+        if (box.maxWidth < compactWidth) return _PhoneList(app: app);
         final (cols, tile) = gridLayout(cams.length, box.maxWidth - _pad * 2, box.maxHeight - _pad * 2, _gap);
         final rows = <Widget>[];
         for (var start = 0; start < cams.length; start += cols) {
@@ -386,7 +418,47 @@ class _Grid extends StatelessWidget {
   }
 }
 
+// Phones held upright: one camera per row at full width, scrolling. Hold a tile
+// to drag it to another place.
+class _PhoneList extends StatelessWidget {
+  const _PhoneList({required this.app});
+  final AppController app;
+
+  @override
+  Widget build(BuildContext context) {
+    final cams = app.cameras;
+    return ReorderableListView.builder(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+      itemCount: cams.length,
+      buildDefaultDragHandles: false,
+      onReorderItem: (from, to) => app.moveCameraTo(cams[from].id, to),
+      proxyDecorator: (child, _, _) => Material(color: Colors.transparent, elevation: 8, child: child),
+      itemBuilder: (context, i) => ReorderableDelayedDragStartListener(
+        key: ValueKey('drag-${cams[i].id}'),
+        index: i,
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: AspectRatio(
+            aspectRatio: 16 / 9,
+            child: CameraTile(
+              key: ValueKey(cams[i].id),
+              app: app,
+              cameraId: cams[i].id,
+              index: i + 1,
+              onSettings: () => HomeScreen.openSettings(context, app, focusCameraId: cams[i].id),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// Narrower than this, the grid becomes a scrolling list (phones held upright).
+const compactWidth = 600.0;
+
 // Drag a tile onto another tile's place to change the order; a plain click still opens it.
+// On touch screens the drag starts with a long press, so a tap still opens the camera.
 class _DraggableTile extends StatelessWidget {
   const _DraggableTile({
     super.key,
@@ -402,6 +474,15 @@ class _DraggableTile extends StatelessWidget {
   final Size size;
   final Widget child;
 
+  static Widget _draggable({
+    required String data,
+    required Widget feedback,
+    required Widget childWhenDragging,
+    required Widget child,
+  }) => PlatformInfo.isMobile
+      ? LongPressDraggable<String>(data: data, feedback: feedback, childWhenDragging: childWhenDragging, child: child)
+      : Draggable<String>(data: data, feedback: feedback, childWhenDragging: childWhenDragging, child: child);
+
   @override
   Widget build(BuildContext context) {
     final name = app.camera(cameraId).name;
@@ -411,7 +492,7 @@ class _DraggableTile extends StatelessWidget {
       builder: (context, candidates, _) => SizedBox(
         width: size.width,
         height: size.height,
-        child: Draggable<String>(
+        child: _draggable(
           data: cameraId,
           feedback: Material(
             color: Colors.transparent,
@@ -482,11 +563,11 @@ class _Welcome extends StatelessWidget {
               style: TextStyle(color: AppColors.text, fontSize: 20, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 8),
-            const Text(
-              'Watch your IP cameras live on your Mac: EZVIZ, Hikvision, Dahua, Imou, Reolink, Tapo or any '
-              'camera with RTSP. Everything stays on your network.',
+            Text(
+              'Watch your IP cameras live on your ${PlatformInfo.device}: EZVIZ, Hikvision, Dahua, Imou, Reolink, '
+              'Tapo or any camera with RTSP. Everything stays on your network.',
               textAlign: TextAlign.center,
-              style: TextStyle(color: AppColors.textDim, fontSize: 13.5, height: 1.4),
+              style: const TextStyle(color: AppColors.textDim, fontSize: 13.5, height: 1.4),
             ),
             const SizedBox(height: 20),
             Wrap(

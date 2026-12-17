@@ -14,8 +14,9 @@ import '../services/ezviz_cloud.dart';
 import '../services/sound_service.dart';
 import '../services/motion_service.dart';
 import '../services/motion_store.dart';
+import '../services/platform.dart';
 import '../services/settings_store.dart';
-import '../services/vision_service.dart';
+import '../core/people.dart';
 
 class AppController extends ChangeNotifier {
   AppController(this._store, [this._motionStore]);
@@ -554,7 +555,33 @@ class AppController extends ChangeNotifier {
 
   Future<void> _applyPrefs() async {
     await WakelockPlus.toggle(enable: _prefs.keepAwake);
-    await windowManager.setAlwaysOnTop(_prefs.alwaysOnTop);
+    if (PlatformInfo.hasWindow) await windowManager.setAlwaysOnTop(_prefs.alwaysOnTop);
+  }
+
+  // ── Phones: nothing plays while the app is in the background ──
+
+  bool _paused = false;
+  bool get paused => _paused;
+
+  Future<void> pause() async {
+    if (_paused || _disposed) return;
+    _paused = true;
+    await setSound(false);
+    await Future.wait([
+      for (final s in {..._grid.values, ..._detectHd.values, ?_focusStream}) s.setPaused(true),
+    ]);
+    _sound.sync();
+    notifyListeners();
+  }
+
+  Future<void> resume() async {
+    if (!_paused || _disposed) return;
+    _paused = false;
+    await Future.wait([
+      for (final s in {..._grid.values, ..._detectHd.values, ?_focusStream}) s.setPaused(false),
+    ]);
+    _sound.sync();
+    notifyListeners();
   }
 
   // Called before the app quits. Flutter doesn't dispose anything on exit, and a

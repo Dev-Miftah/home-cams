@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same top-to-bottom shading as the icon's square, so launchers that show more than the square see no edge. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient android:angle="270" android:startColor="#FF262B34" android:endColor="#FF121417" />
+</shape>

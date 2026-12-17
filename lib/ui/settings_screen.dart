@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../core/camera_brand.dart';
 import '../services/app_folders.dart';
+import '../services/platform.dart';
 import '../services/ezviz_cloud.dart';
 import '../services/motion_store.dart';
 import '../services/settings_store.dart';
@@ -419,23 +420,27 @@ class _AppCard extends StatelessWidget {
           dense: true,
           value: p.keepAwake,
           onChanged: (v) => app.updatePrefs(p.copyWith(keepAwake: v)),
-          title: const Text('Keep Mac awake while open', style: TextStyle(color: AppColors.text, fontSize: 13)),
+          title: Text(
+            PlatformInfo.isMobile ? 'Keep the screen on while open' : 'Keep ${PlatformInfo.device} awake while open',
+            style: const TextStyle(color: AppColors.text, fontSize: 13),
+          ),
           subtitle: const Text(
             'Stops the display from sleeping so the cameras stay visible.',
             style: TextStyle(color: AppColors.textDim, fontSize: 12),
           ),
         ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          dense: true,
-          value: p.alwaysOnTop,
-          onChanged: (v) => app.updatePrefs(p.copyWith(alwaysOnTop: v)),
-          title: const Text('Keep window on top', style: TextStyle(color: AppColors.text, fontSize: 13)),
-          subtitle: const Text(
-            'Handy as a small monitor in a corner while you work.',
-            style: TextStyle(color: AppColors.textDim, fontSize: 12),
+        if (PlatformInfo.hasWindow)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            value: p.alwaysOnTop,
+            onChanged: (v) => app.updatePrefs(p.copyWith(alwaysOnTop: v)),
+            title: const Text('Keep window on top', style: TextStyle(color: AppColors.text, fontSize: 13)),
+            subtitle: const Text(
+              'Handy as a small monitor in a corner while you work.',
+              style: TextStyle(color: AppColors.textDim, fontSize: 12),
+            ),
           ),
-        ),
         const Divider(height: 24),
         _MotionStorage(app: app),
       ],
@@ -544,19 +549,21 @@ class _FolderRow extends StatelessWidget {
               style: const TextStyle(color: AppColors.text, fontSize: 12.5, fontFamily: 'Menlo'),
             ),
           ),
-          TextButton.icon(
-            onPressed: () async {
-              try {
-                await AppFolders.reveal(path);
-              } catch (e) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not open the folder: $e')));
+          if (PlatformInfo.canRevealFolders)
+            TextButton.icon(
+              onPressed: () async {
+                try {
+                  await AppFolders.reveal(path);
+                } catch (e) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context)
+                        .showSnackBar(SnackBar(content: Text('Could not open the folder: $e')));
+                  }
                 }
-              }
-            },
-            icon: const Icon(Icons.folder_open_rounded, size: 18),
-            label: const Text('Show in Finder'),
-          ),
+              },
+              icon: const Icon(Icons.folder_open_rounded, size: 18),
+              label: Text('Show in ${PlatformInfo.fileBrowser}'),
+            ),
         ],
       ),
     );
@@ -609,21 +616,21 @@ class _ShortcutsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const rows = [
+    final rows = [
       ('1 – 9', 'Open a camera in full view'),
       ('Esc', 'Back to all cameras'),
       ('← / →', 'Previous / next camera'),
       ('F', 'Full screen on / off'),
       ('N', 'Night filter: Auto → On → Off'),
-      ('S', 'Save a snapshot to Pictures › Home Cams'),
+      ('S', 'Save a snapshot to ${AppFolders.snapshotsLabel}'),
       ('M', 'Sound on / off (full view opens muted)'),
       ('P', 'Stop / start the camera'),
       ('I', 'Stream info'),
       ('Z', 'Draw motion zones (in full view)'),
       ('E', 'Motion events (saved pictures)'),
       ('R', 'Reconnect'),
-      ('T', 'Keep window on top'),
-      ('⌘ ,', 'Settings'),
+      if (PlatformInfo.hasWindow) ('T', 'Keep window on top'),
+      ('${PlatformInfo.mod} ,', 'Settings'),
     ];
     return SettingsCard(
       title: 'Keyboard shortcuts',

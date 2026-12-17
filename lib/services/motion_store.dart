@@ -18,14 +18,12 @@ class SavedEvent {
   final int bytes;
 }
 
-// Layout: Pictures/Home Cams/Motion/<camera>/<yyyy-MM-dd>/<HH.mm.ss> <Label>.jpg
-// Plain folders, so the pictures are just as easy to browse in Finder.
+// Layout: <AppFolders.motion>/<camera>/<yyyy-MM-dd>/<HH.mm.ss> <Label>.jpg
+// Plain folders, so the pictures are just as easy to browse in Finder or Explorer.
 class MotionStore {
   MotionStore([this._root]);
 
   final Directory? _root;
-
-  static const folderLabel = 'Pictures › Home Cams › Motion';
 
   Directory get root => _root ?? Directory(AppFolders.motion);
 
@@ -49,7 +47,7 @@ class MotionStore {
     final day = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$');
     await for (final e in root.list(recursive: true, followLinks: false)) {
       if (e is! File) continue;
-      final parts = e.path.substring(root.path.length + 1).split('/');
+      final parts = e.path.substring(root.path.length + 1).split(RegExp(r'[/\\]'));
       if (parts.length != 3) continue;
       final d = day.firstMatch(parts[1]), n = name.firstMatch(parts[2]);
       if (d == null || n == null) continue;

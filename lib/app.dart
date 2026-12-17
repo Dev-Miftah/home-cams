@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'services/platform.dart';
 import 'state/app_controller.dart';
 import 'ui/home_screen.dart';
 import 'ui/theme.dart';
@@ -28,6 +29,14 @@ class HomeCamsApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final home = MaterialApp(
+      navigatorKey: _navigator,
+      title: 'Home Cams',
+      debugShowCheckedModeBanner: false,
+      theme: buildTheme(),
+      home: HomeScreen(app: app),
+    );
+    if (!PlatformInfo.hasMenuBar) return home;
     return ListenableBuilder(
       listenable: app,
       builder: (context, child) => PlatformMenuBar(
@@ -115,13 +124,7 @@ class HomeCamsApp extends StatelessWidget {
         ],
         child: child!,
       ),
-      child: MaterialApp(
-        navigatorKey: _navigator,
-        title: 'Home Cams',
-        debugShowCheckedModeBanner: false,
-        theme: buildTheme(),
-        home: HomeScreen(app: app),
-      ),
+      child: home,
     );
   }
 }

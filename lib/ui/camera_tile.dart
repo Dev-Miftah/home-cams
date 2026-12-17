@@ -3,6 +3,7 @@ import 'package:flutter/rendering.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
 import '../services/camera_stream.dart';
+import '../services/platform.dart';
 import '../services/snapshot_service.dart';
 import '../state/app_controller.dart';
 import 'theme.dart';
@@ -53,6 +54,64 @@ class _CameraTileState extends State<CameraTile> {
     }
   }
 
+  // Touch screens have no hover: the same actions as a sheet.
+  void _showActions(CameraStream stream, bool playable) {
+    final cfg = stream.config;
+    final id = widget.cameraId;
+    void run(BuildContext sheet, VoidCallback action) {
+      Navigator.of(sheet).pop();
+      action();
+    }
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text(
+                cfg.name,
+                style: const TextStyle(color: AppColors.text, fontSize: 15, fontWeight: FontWeight.w600),
+              ),
+            ),
+            if (playable)
+              ListTile(
+                leading: const Icon(Icons.open_in_full_rounded),
+                title: const Text('Open full view'),
+                onTap: () => run(sheet, () => widget.app.openFocus(id)),
+              ),
+            if (stream.isLive)
+              ListTile(
+                leading: const Icon(Icons.photo_camera_outlined),
+                title: const Text('Save a snapshot'),
+                onTap: () => run(sheet, () => _snapshot(stream)),
+              ),
+            ListTile(
+              leading: Icon(cfg.stopped ? Icons.play_arrow_rounded : Icons.pause_rounded),
+              title: Text(cfg.stopped ? 'Start camera' : 'Stop camera'),
+              onTap: () => run(sheet, () => widget.app.setStopped(id, !cfg.stopped)),
+            ),
+            if (playable)
+              ListTile(
+                leading: const Icon(Icons.refresh_rounded),
+                title: const Text('Reconnect'),
+                onTap: () => run(sheet, () => widget.app.retry(id)),
+              ),
+            ListTile(
+              leading: const Icon(Icons.tune_rounded),
+              title: const Text('Camera settings'),
+              onTap: () => run(sheet, widget.onSettings),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final stream = widget.app.gridStream(widget.cameraId);
@@ -96,25 +155,38 @@ class _CameraTileState extends State<CameraTile> {
                     onNight: () => widget.app.cycleNightMode(widget.cameraId),
                     sd: widget.app.hdPaused(widget.cameraId) && cfg.hdInGrid,
                   ),
-                  Positioned(
-                    right: 10,
-                    bottom: 10,
-                    child: IgnorePointer(
-                      ignoring: !_hover,
-                      child: AnimatedOpacity(
-                        opacity: _hover ? 1 : 0,
-                        duration: const Duration(milliseconds: 160),
-                        child: _HoverActions(
-                          stopped: cfg.stopped,
-                          onSnapshot: stream.isLive ? () => _snapshot(stream) : null,
-                          onStopStart: () => widget.app.setStopped(widget.cameraId, !cfg.stopped),
-                          onSettings: widget.onSettings,
-                          onRetry: playable ? () => widget.app.retry(widget.cameraId) : null,
-                          onExpand: playable ? () => widget.app.openFocus(widget.cameraId) : null,
+                  if (PlatformInfo.isMobile)
+                    Positioned(
+                      right: 4,
+                      bottom: 4,
+                      child: IconButton(
+                        tooltip: 'More',
+                        style: IconButton.styleFrom(backgroundColor: Colors.black.withValues(alpha: 0.45)),
+                        color: AppColors.text,
+                        icon: const Icon(Icons.more_vert_rounded, size: 20),
+                        onPressed: () => _showActions(stream, playable),
+                      ),
+                    )
+                  else
+                    Positioned(
+                      right: 10,
+                      bottom: 10,
+                      child: IgnorePointer(
+                        ignoring: !_hover,
+                        child: AnimatedOpacity(
+                          opacity: _hover ? 1 : 0,
+                          duration: const Duration(milliseconds: 160),
+                          child: _HoverActions(
+                            stopped: cfg.stopped,
+                            onSnapshot: stream.isLive ? () => _snapshot(stream) : null,
+                            onStopStart: () => widget.app.setStopped(widget.cameraId, !cfg.stopped),
+                            onSettings: widget.onSettings,
+                            onRetry: playable ? () => widget.app.retry(widget.cameraId) : null,
+                            onExpand: playable ? () => widget.app.openFocus(widget.cameraId) : null,
+                          ),
                         ),
                       ),
                     ),
-                  ),
                 ],
               ),
             ),

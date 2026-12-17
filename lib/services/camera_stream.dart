@@ -48,10 +48,7 @@ class CameraStream extends ChangeNotifier {
   }) : _cloud = cloud ?? _noCloud {
     // Created up front: Player.open waits for an attached controller, so the
     // video output is always ready before the first frame arrives.
-    // Software decoding: in media_kit's mpv build VideoToolbox fails the first
-    // frames of every session (VT -12909, green frames) before mpv falls back
-    // anyway. Decoding 1080p/2K H.264 in software is cheap on Apple Silicon.
-    controller = VideoController(player, configuration: const VideoControllerConfiguration(hwdec: 'no'));
+    controller = VideoController(player, configuration: VideoControllerConfiguration(hwdec: _hwdec));
     // VideoController finishes setting up in a post-frame callback; make sure a
     // frame comes even if nothing else is redrawing, or open() would wait forever.
     SchedulerBinding.instance.scheduleFrame();
@@ -66,6 +63,12 @@ class CameraStream extends ChangeNotifier {
   final EzvizCloud? Function() _cloud;
 
   static EzvizCloud? _noCloud() => null;
+
+  // Apple: software decoding, since in media_kit's mpv build VideoToolbox fails the
+  // first frames of every session (VT -12909, green frames) before mpv falls back
+  // anyway. Elsewhere the hardware decoder, copied back to memory so mpv's
+  // screenshot-raw (motion, night detection) keeps working.
+  static final _hwdec = Platform.isAndroid ? 'mediacodec-copy' : (Platform.isWindows ? 'auto-copy' : 'no');
 
   final Player player = Player(
     configuration: const PlayerConfiguration(
@@ -189,6 +192,15 @@ class CameraStream extends ChangeNotifier {
     }
   }
 
+  // While a phone app is in the background: no connection, no decoding.
+  bool _paused = false;
+  Future<void> setPaused(bool paused) async {
+    if (_paused == paused || _disposed) return;
+    _paused = paused;
+    _attempt = 0;
+    await _open();
+  }
+
   Future<void> setMuted(bool muted) async {
     if (!withAudio) return;
     _muted = muted;
@@ -255,10 +267,10 @@ class CameraStream extends ChangeNotifier {
     _errorCheck?.cancel();
     _errorCheck = null;
 
-    if (!_config.canPlay(cloudReady: _cloudReady)) {
+    if (_paused || !_config.canPlay(cloudReady: _cloudReady)) {
       _setSource(StreamSource.none);
       await player.stop();
-      _set(StreamStatus.idle, _config.stopped ? 'Stopped' : 'Not set up yet');
+      _set(StreamStatus.idle, _paused ? 'Paused' : (_config.stopped ? 'Stopped' : 'Not set up yet'));
       return;
     }
 
@@ -435,7 +447,7 @@ class CameraStream extends ChangeNotifier {
 
   Future<void> _scheduleReconnect(String reason) async {
     if (_disposed || _retryPending || _status == StreamStatus.failed) return;
-    if (!_config.canPlay(cloudReady: _cloudReady)) return;
+    if (_paused || !_config.canPlay(cloudReady: _cloudReady)) return;
     _retryPending = true;
     final generation = _generation;
     // A direct stream that was playing a moment ago: the address and login are
@@ -509,10 +521,7 @@ class CameraStream extends ChangeNotifier {
   Future<void> _applySoundTap(bool cloud) async {
     final tap = _soundTap;
     if (cloud && tap != null) {
-      _tapPipe ??= await PcmPipe.create(
-        '${Directory.systemTemp.path}/hc_tap_${identityHashCode(this)}.pcm',
-        (db) => _soundTap?.call(db),
-      );
+      _tapPipe ??= await PcmPipe.create('hc_tap_${identityHashCode(this)}', (db) => _soundTap?.call(db));
     }
     final pipe = _tapPipe;
     if (cloud && tap != null && pipe != null) {

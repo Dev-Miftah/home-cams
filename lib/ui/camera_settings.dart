@@ -7,6 +7,7 @@ import '../core/motion.dart';
 import '../core/night_filter.dart';
 import '../core/sound.dart';
 import '../services/app_folders.dart';
+import '../services/platform.dart';
 import '../services/camera_finder.dart';
 import '../services/rtsp_probe.dart';
 import '../state/app_controller.dart';
@@ -630,9 +631,9 @@ class _MotionSection extends StatelessWidget {
             value: m.onlyPeople,
             onChanged: (v) => set(m.copyWith(onlyPeople: v)),
             title: const Text('Only save when a person is seen', style: TextStyle(color: AppColors.text, fontSize: 13)),
-            subtitle: const Text(
-              'Uses the Mac\'s built-in person detector to skip leaves, insects and rain. '
-              'Off = every movement is saved, and people are labelled PERSON.',
+            subtitle: Text(
+              'Uses ${PlatformInfo.hasVision ? 'the ${PlatformInfo.device}\'s built-in' : 'an on-device'} person detector '
+              'to skip leaves, insects and rain. Off = every movement is saved, and people are labelled PERSON.',
               style: TextStyle(color: AppColors.textDim, fontSize: 12),
             ),
           ),

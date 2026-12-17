@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
 """Runs Home Cams' end-to-end tests against the fake camera.
 
-    python3 tools/fake-camera/run_integration.py STREAMS_DIR [--expect-person] [--name TEST]
+    python3 tools/fake-camera/run_integration.py STREAMS_DIR [--device macos|android|ios|windows]
+        [--device-id ID] [--expect-person] [--name TEST] [--define KEY=VALUE ...]
 
 STREAMS_DIR comes from make_streams.sh. The script starts fake_camera.py (RTSP +
-ONVIF), runs `flutter test integration_test -d macos`, and plays the camera
+ONVIF), runs `flutter test integration_test` on the device, and plays the camera
 trouble the tests ask for: freezing the picture, dropping the connection, and a
 second camera appearing/disappearing on "this Wi-Fi" (LAN ⇄ cloud switching).
 
 Run it from the project root. --expect-person: your motion.h264 shows real
 people, so Apple Vision must label them PERSON.
 
-While the tests run, the app is built under a separate bundle id
-(<your id>.tests), so a Home Cams you use day to day keeps its own settings and
-window position. The id is restored when the script ends.
+On macOS the app is built under a separate bundle id (<your id>.tests) while
+the tests run, so a Home Cams you use day to day keeps its own settings and
+window position. The id is restored when the script ends. --device android runs
+on an emulator, which reaches this computer at 10.0.2.2.
 """
 import argparse, os, re, signal, subprocess, sys, threading, time
 
@@ -21,6 +23,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 XCCONFIG = os.path.join(ROOT, 'macos', 'Runner', 'Configs', 'AppInfo.xcconfig')
 PORT, LAN_PORT = '18555', '18556'
+# The address of this computer as the device sees it.
+HOSTS = {'macos': '127.0.0.1', 'ios': '127.0.0.1', 'windows': '127.0.0.1', 'android': '10.0.2.2'}
 
 
 def use_test_bundle_id():
@@ -36,6 +40,9 @@ def main():
     ap.add_argument('streams')
     ap.add_argument('--expect-person', action='store_true')
     ap.add_argument('--name', help='only run tests whose name contains this text')
+    ap.add_argument('--device', choices=sorted(HOSTS), default='macos')
+    ap.add_argument('--device-id', help='flutter device id (default: the --device name)')
+    ap.add_argument('--define', action='append', default=[], help='extra --dart-define KEY=VALUE')
     args = ap.parse_args()
     streams = os.path.abspath(args.streams)
 
@@ -48,21 +55,23 @@ def main():
     camera = {'main': start(PORT, onvif=True), 'lan': None}
     time.sleep(1.5)
     defines = {
-        'CAM_HOST': '127.0.0.1', 'CAM_PORT': PORT, 'CAM_CODE': 'TESTCD',
+        'CAM_HOST': HOSTS[args.device], 'CAM_PORT': PORT, 'CAM_CODE': 'TESTCD',
         'NIGHT_MAIN': '/night_main', 'NIGHT_SUB': '/night_sub',
         'CAM_DAY_MAIN': '/main', 'CAM_DAY_SUB': '/sub',
         'RECONNECT_TEST': 'true', 'LAN_PORT': LAN_PORT, 'MOTION_PATH': '/motion', 'ONVIF': 'true', 'SOUND_PATH': '/sound',
         'EXPECT_PERSON': 'true' if args.expect_person else 'false',
     }
-    cmd = ['flutter', 'test', 'integration_test/stream_test.dart', '-d', 'macos']
+    defines.update(d.split('=', 1) for d in args.define)
+    cmd = ['flutter', 'test', 'integration_test/stream_test.dart', '-d', args.device_id or args.device]
     cmd += [f'--dart-define={k}={v}' for k, v in defines.items()]
     if args.name:
         cmd += ['--plain-name', args.name]
-    original_xcconfig = use_test_bundle_id()
+    original_xcconfig = use_test_bundle_id() if args.device == 'macos' else None
     try:
         code = run_tests(cmd, camera, start)
     finally:
-        open(XCCONFIG, 'w').write(original_xcconfig)
+        if original_xcconfig is not None:
+            open(XCCONFIG, 'w').write(original_xcconfig)
         for p in camera.values():
             if p:
                 p.terminate()

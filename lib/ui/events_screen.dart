@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../services/app_folders.dart';
+import '../services/platform.dart';
 import '../services/motion_store.dart';
 import '../state/app_controller.dart';
 import 'theme.dart';
@@ -59,7 +60,7 @@ class _EventsScreenState extends State<EventsScreen> {
       builder: (c) => AlertDialog(
         backgroundColor: AppColors.surface,
         title: const Text('Delete all motion pictures?'),
-        content: Text('${_events.length} pictures will be removed from ${MotionStore.folderLabel}.'),
+        content: Text('${_events.length} pictures will be removed from ${AppFolders.motionLabel}.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
           FilledButton(
@@ -94,11 +95,12 @@ class _EventsScreenState extends State<EventsScreen> {
             title: const Text('Motion events', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
             actions: [
               IconButton(tooltip: 'Refresh', onPressed: _load, icon: const Icon(Icons.refresh_rounded)),
-              TextButton.icon(
-                onPressed: () => AppFolders.reveal(AppFolders.motion),
-                icon: const Icon(Icons.folder_open_rounded, size: 18),
-                label: const Text('Show in Finder'),
-              ),
+              if (PlatformInfo.canRevealFolders)
+                TextButton.icon(
+                  onPressed: () => AppFolders.reveal(AppFolders.motion),
+                  icon: const Icon(Icons.folder_open_rounded, size: 18),
+                  label: Text('Show in ${PlatformInfo.fileBrowser}'),
+                ),
               if (_events.isNotEmpty)
                 TextButton.icon(
                   onPressed: _deleteAll,

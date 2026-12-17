@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../core/motion.dart';
+import '../services/platform.dart';
 import 'theme.dart';
 
 const _areaColor = Color(0xFFFF9A3C);
@@ -66,8 +67,8 @@ class _ZoneLayerState extends State<ZoneLayer> {
             if (widget.editing)
               for (final z in widget.zones)
                 Positioned(
-                  left: (z.right * size.width - 13).clamp(0, size.width - 26),
-                  top: (z.top * size.height - 13).clamp(0, size.height - 26),
+                  left: (z.right * size.width - _RemoveButton.size / 2).clamp(0, size.width - _RemoveButton.size),
+                  top: (z.top * size.height - _RemoveButton.size / 2).clamp(0, size.height - _RemoveButton.size),
                   child: _RemoveButton(color: zoneColor(z.kind), onTap: () => widget.onRemove(z)),
                 ),
           ],
@@ -113,6 +114,9 @@ class _RemoveButton extends StatelessWidget {
   final Color color;
   final VoidCallback onTap;
 
+  // A fingertip needs a bigger target than a pointer.
+  static final size = PlatformInfo.isMobile ? 40.0 : 26.0;
+
   @override
   Widget build(BuildContext context) {
     return Tooltip(
@@ -122,14 +126,14 @@ class _RemoveButton extends StatelessWidget {
         child: MouseRegion(
           cursor: SystemMouseCursors.click,
           child: Container(
-            width: 26,
-            height: 26,
+            width: size,
+            height: size,
             decoration: BoxDecoration(
               color: color,
               shape: BoxShape.circle,
               boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 4)],
             ),
-            child: const Icon(Icons.close_rounded, size: 16, color: Colors.black),
+            child: Icon(Icons.close_rounded, size: size * 0.6, color: Colors.black),
           ),
         ),
       ),

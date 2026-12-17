@@ -3,14 +3,18 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
+import 'package:gal/gal.dart';
 import 'package:image/image.dart' as img;
 
 import 'app_folders.dart';
+import 'platform.dart';
 
 abstract final class SnapshotService {
-  static const folderLabel = 'Pictures › Home Cams';
+  static String get folderLabel => AppFolders.snapshotsLabel;
 
-  static Directory get _folder => Directory(AppFolders.snapshots);
+  // Phones keep snapshots with the user's other pictures: the file is only a
+  // step on the way to the Gallery or Photos.
+  static Directory get _folder => PlatformInfo.isMobile ? Directory.systemTemp : Directory(AppFolders.snapshots);
 
   // Captures what is on screen (mpv applies the night shader while rendering,
   // so its own screenshot would miss it), scaled up to the camera's native width.
@@ -34,7 +38,16 @@ abstract final class SnapshotService {
     await dir.create(recursive: true);
     final file = File('${dir.path}/${_safe(cameraName)} ${_timestamp(DateTime.now())}.jpg');
     await file.writeAsBytes(jpeg, flush: true);
-    return file.path;
+    if (!PlatformInfo.isMobile) return file.path;
+    try {
+      await Gal.putImage(file.path, album: 'Home Cams');
+      return file.path;
+    } on GalException catch (e) {
+      debugPrint('snapshot: ${e.type.message}');
+      return null;
+    } finally {
+      await file.delete();
+    }
   }
 
   static Uint8List _encode((Uint8List, int, int) frame) {

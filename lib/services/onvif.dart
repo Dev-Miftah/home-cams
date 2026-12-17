@@ -6,6 +6,8 @@ import 'dart:math' as math;
 import 'package:crypto/crypto.dart';
 import 'package:xml/xml.dart';
 
+import 'platform.dart';
+
 class OnvifDevice {
   const OnvifDevice({
     required this.ip,
@@ -45,6 +47,11 @@ abstract final class Onvif {
   // ── Discovery ──
 
   static Future<List<OnvifDevice>> discover({Duration timeout = const Duration(seconds: 3)}) async {
+    if (!PlatformInfo.supportsMulticast) return const [];
+    return PlatformInfo.withMulticast(() => _discover(timeout));
+  }
+
+  static Future<List<OnvifDevice>> _discover(Duration timeout) async {
     final socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
     final found = <String, OnvifDevice>{};
     final done = Completer<void>();
