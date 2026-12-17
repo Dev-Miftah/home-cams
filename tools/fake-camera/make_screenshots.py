@@ -106,7 +106,8 @@ def main():
     try:
         # The Android emulator reaches this computer at 10.0.2.2.
         host = '10.0.2.2' if phone else '127.0.0.1'
-        cmd = ['flutter', 'test', 'integration_test/screenshots_test.dart', '-d', args.device_id or args.device,
+        # Expanded, so each picture's marker arrives while the run goes on (see run_integration.py).
+        cmd = ['flutter', 'test', 'integration_test/screenshots_test.dart', '-d', args.device_id or args.device, '-r', 'expanded',
                '--dart-define=SHOTS=true', f'--dart-define=DEMO_URL=rtsp://{host}:{PORT}',
                f'--dart-define=PHONE={str(phone).lower()}']
         proc = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,

@@ -67,7 +67,9 @@ def main():
     }
     defines.update(d.split('=', 1) for d in args.define)
     flutter = 'flutter.bat' if os.name == 'nt' else 'flutter'
-    cmd = [flutter, 'test', 'integration_test/stream_test.dart', '-d', args.device_id or args.device]
+    # The test drives the fake camera through printed markers, so they must arrive as they
+    # happen; the github reporter (the default in Actions) holds each test's output until it ends.
+    cmd = [flutter, 'test', 'integration_test/stream_test.dart', '-d', args.device_id or args.device, '-r', 'expanded']
     cmd += [f'--dart-define={k}={v}' for k, v in defines.items()]
     if args.name:
         cmd += ['--plain-name', args.name]
