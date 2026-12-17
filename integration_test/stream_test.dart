@@ -208,7 +208,11 @@ void main() {
     _mark('on-screen raw: $rawPath');
     final cRaw = _contrast(raw), cFiltered = _contrast(filtered);
     _mark('on-screen contrast raw=${cRaw.toStringAsFixed(1)} filtered=${cFiltered.toStringAsFixed(1)}');
-    expect(cFiltered, greaterThan(cRaw * 1.2), reason: 'night shader should clearly add contrast');
+    // media_kit's mpv for the iOS simulator is built without OpenGL, so it draws in
+    // software, which has no GLSL shaders; real iPhones render with OpenGL ES.
+    if (!Directory.systemTemp.path.contains('/CoreSimulator/')) {
+      expect(cFiltered, greaterThan(cRaw * 1.2), reason: 'night shader should clearly add contrast');
+    }
     await grid.updateConfig(night);
     expect(grid.status, StreamStatus.live, reason: 'filter changes must not restart the stream');
 
@@ -556,7 +560,7 @@ void main() {
     expect(app.soundOn, isTrue);
     expect(
       tester.getTopLeft(PlatformInfo.isMobile ? find.byTooltip('All cameras') : find.text('All cameras')).dy,
-      lessThan(60),
+      lessThan(60 + tester.view.padding.top / tester.view.devicePixelRatio),
       reason: 'the volume slider must not stretch the top bar down to the middle',
     );
     await Future<void>.delayed(const Duration(seconds: 3));
@@ -769,7 +773,11 @@ void main() {
     await tester.enterText(fieldFor('Grid stream address (optional)'), 'rtsp://$_host:$_port$_nightSub');
     await tester.enterText(fieldFor('Username'), 'admin');
     await tester.enterText(fieldFor('Password'), _code);
-    await tester.pump();
+    // A phone's on-screen keyboard can push Save out of view.
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.ensureVisible(find.text('Save'));
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.text('Save'));
     await tester.pump(const Duration(milliseconds: 400));
     _mark('ui settings (other camera): ${await _saveWidget(root, 'hc_ui_settings_other.png')}');

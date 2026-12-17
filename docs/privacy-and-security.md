@@ -8,7 +8,7 @@ Home Cams is built to keep your cameras and pictures on your own network and you
 |---|---|---|---|---|
 | Camera list, addresses, logins, zones, preferences, EZVIZ cloud keys | The app's sandbox: `~/Library/Containers/io.github.devmiftah.homecams/` | `%APPDATA%\Dev-Miftah\Home Cams\` | The app's private storage | The app's private storage |
 | Motion pictures | `~/Pictures/Home Cams/Motion/` | `Pictures\Home Cams\Motion\` | The app's private storage | The app's Documents (visible in the Files app) |
-| Snapshots | `~/Pictures/Home Cams/` | `Pictures\Home Cams\` | Photo library, album *Home Cams* | Photo library, album *Home Cams* |
+| Snapshots | `~/Pictures/Home Cams/` | `Pictures\Home Cams\` | Photo library, album *Home Cams* | Photos (Recents) |
 
 There is no account, no analytics, no crash reporting and no update check. Home Cams has no
 server of its own.

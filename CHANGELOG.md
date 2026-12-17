@@ -26,7 +26,7 @@ feature on every platform.
   - Android's Back gesture closes the sheet, then zone drawing, then full view.
 - **Person labels on Windows and Android** from a small bundled model (EfficientDet-Lite0, run with
   TensorFlow Lite on the device). Macs, iPhones and iPads keep using Apple's Vision.
-- On phones, **snapshots go to the photo library** (album *Home Cams*), and the events viewer can
+- On phones, **snapshots go to the photo library** (on Android in the album *Home Cams*), and the events viewer can
   **share** a picture or **save** it to the library.
 - On phones, **every camera pauses in the background** and plays again when you come back.
 - Docs: new [phones and tablets](docs/features/touch.md) guide; install steps for every

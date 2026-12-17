@@ -33,8 +33,9 @@ The ✕ that removes a zone is larger on touch screens.
 
 ## Snapshots and events
 
-- **Snapshots** go to your photo library, in an album called **Home Cams**. The first time,
-  the phone asks whether Home Cams may add photos.
+- **Snapshots** go to your photo library: on Android into an album called **Home Cams**, on
+  iPhone and iPad into **Recents** (an album would need access to read your whole library). The
+  first time, the phone asks whether Home Cams may add photos.
 - **Motion pictures** stay inside the app. Open them with the **Motion events** button at the top
   of the main screen, then swipe between pictures. In the picture viewer you can **Share** a
   picture or **Save** it to your photo library.

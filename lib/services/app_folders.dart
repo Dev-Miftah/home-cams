@@ -47,8 +47,13 @@ abstract final class AppFolders {
   // As the user would find it: a folder path on desktops, where the Files app or Gallery shows it on phones.
   static String get snapshotsLabel => switch (Platform.operatingSystem) {
     'macos' || 'windows' => 'Pictures › Home Cams',
-    _ => 'the Home Cams album in ${Platform.isIOS ? 'Photos' : 'the Gallery'}',
+    'ios' => 'Photos',
+    _ => 'the Home Cams album in the Gallery',
   };
+
+  // iOS only lets an app put photos into an album with full read access to the
+  // library; add-only access is enough without one, so iOS saves to Recents.
+  static String? get photoAlbum => Platform.isAndroid ? 'Home Cams' : null;
 
   static String get motionLabel => switch (Platform.operatingSystem) {
     'macos' || 'windows' => 'Pictures › Home Cams › Motion',

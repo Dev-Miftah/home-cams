@@ -69,6 +69,10 @@ def main():
     cmd += [f'--dart-define={k}={v}' for k, v in defines.items()]
     if args.name:
         cmd += ['--plain-name', args.name]
+    if args.device == 'ios' and args.device_id:
+        # The snapshot test saves to Photos; answer the permission prompt in advance.
+        subprocess.run(['xcrun', 'simctl', 'privacy', args.device_id, 'grant', 'photos-add',
+                        'io.github.devmiftah.homecams'], check=False)
     original_xcconfig = use_test_bundle_id() if args.device == 'macos' else None
     try:
         code = run_tests(cmd, camera, start)

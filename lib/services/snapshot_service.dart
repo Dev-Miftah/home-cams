@@ -40,7 +40,7 @@ abstract final class SnapshotService {
     await file.writeAsBytes(jpeg, flush: true);
     if (!PlatformInfo.isMobile) return file.path;
     try {
-      await Gal.putImage(file.path, album: 'Home Cams');
+      await Gal.putImage(file.path, album: AppFolders.photoAlbum);
       return file.path;
     } on GalException catch (e) {
       debugPrint('snapshot: ${e.type.message}');

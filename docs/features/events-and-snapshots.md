@@ -11,7 +11,8 @@ Snapshots go to:
 |---|---|
 | Mac | `~/Pictures/Home Cams/<camera name> <yyyy-MM-dd> at <HH.mm.ss>.jpg` |
 | Windows | `%USERPROFILE%\Pictures\Home Cams\` (same file names) |
-| Android, iPhone, iPad | The photo library, in the album **Home Cams** |
+| Android | The Gallery, in the album **Home Cams** |
+| iPhone, iPad | Photos, under **Recents** |
 
 ## Motion pictures
 

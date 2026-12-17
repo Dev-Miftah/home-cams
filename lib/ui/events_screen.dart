@@ -344,7 +344,7 @@ class _ViewerState extends State<_Viewer> {
   Future<void> _saveToGallery() async {
     String done;
     try {
-      await Gal.putImage(_events[_i].file.path, album: 'Home Cams');
+      await Gal.putImage(_events[_i].file.path, album: AppFolders.photoAlbum);
       done = 'Saved to ${AppFolders.snapshotsLabel}';
     } on GalException catch (e) {
       done = 'Could not save: ${e.type.message}';

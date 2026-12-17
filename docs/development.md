@@ -87,7 +87,10 @@ Pick another platform with `--device`:
 | iOS simulator | `… --device ios --device-id <simulator id>` | `127.0.0.1` |
 
 ONVIF discovery is skipped on Android and iOS: multicast doesn't cross the emulator's network, and
-iOS only allows it with a paid entitlement. CI runs the Windows suite on every push.
+iOS only allows it with a paid entitlement. media_kit's mpv build for the iOS simulator has no OpenGL and no
+audio output, so the night filter and listening in full view only work on a real iPhone or iPad
+(sound detection works everywhere). CI
+runs the Windows suite on every push.
 
 This covers login checks, playback, night detection and the filter, HD, recovery from a frozen
 picture and a dropped connection, the HD fallback, LAN ⇄ cloud switching, motion zones, sound
